@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v38` — **bump on every code change** |
+| **Service worker** | `jr3d-v39` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 
@@ -711,6 +711,12 @@ that a ramp triggers exactly once and only in its own lane.
   only runs on the first tap. So `audio.js` reads the saved `jr3d.sfx` at module
   load; when it only read it inside `initAudio()`, the button said ON to a player
   who had switched sound off, right up until they touched the screen.
+
+- **Never move the traffic spawn point further out to hide pop-in.** Density
+  answers HEAT at the moment a row is spawned (`heatDensity`: the busier road
+  that pulls a cold player back), so rows born at 440 instead of 220 arrived
+  ~3 s late to a player who had gone cold, and the bots died twice as often
+  over 21 worlds. Pop-in is hidden by the fog FADE in `vehicles.js` instead.
 
 - **Never slow time through the fixed-step accumulator.** `frame()` steps the
   sim in whole `FIXED_DT` steps, so a 0.45 time scale moved the world on two

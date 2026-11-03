@@ -187,6 +187,12 @@ export const FOG = {
   density: 0.0030,   // lighter haze — clearer, less murky
 };
 
+// Traffic FADES IN rather than appearing: over its first `span` units in range a
+// vehicle is blended from the fog colour to itself (render3d/vehicles.js), so a
+// car born ~250 units out comes up out of the haze. Same-direction cars are born
+// at traffic.js SPAWN_AHEAD; opposing cars get a body at ONCOMING.cullAhead.
+export const TRAFFIC_FADE = { span: 70 };
+
 export const KEYS = {
   left:  ["ArrowLeft", "a", "A"],
   right: ["ArrowRight", "d", "D"],
@@ -205,7 +211,7 @@ export const ONCOMING = {
   gap: 380,                // base world-space spacing between opposing cars
   gapJitter: 180,
   spawnAhead: 620,         // born this far out — beyond the fog, so they fade IN
-  cullAhead: 340,          // no 3D mesh built until a car is this close
+  cullAhead: 340,          // no 3D mesh built until a car is this close (it fades in — see TRAFFIC_FADE)
   speedMul: 0.34,          // fraction of cruise speed, travelling -z
   nearMissMul: 2.4,        // head-on shaves pay far more than an overtake
   hitSeverity: 0.75,       // ... and a head-on costs far more speed than a rear-end

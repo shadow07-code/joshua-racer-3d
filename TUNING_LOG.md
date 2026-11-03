@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-11-03 — AUDIT 3: traffic comes out of the haze; bodies are reused (jr3d-v39)
+
+- **What:** every vehicle fades up from the fog colour over its first 70 units (`TRAFFIC_FADE`, a one-line fog blend injected into its materials — no extra shader programs); vehicle bodies go back to a pool per type instead of being rebuilt and disposed (`vehicles.js`).
+- **Why:** rows are born ~250 units from the lens, where dusk fog still shows 56% of a car (38% at night) — cars, and the rows of them, materialised in the middle of the road. And 70–75 complete car models (5–8 rounded-box geometries, 8–9 materials each) were built and thrown away every minute: a steady drip of GC and buffer uploads on a phone.
+- **Evidence:** trafficaudit POP-IN 56% → 0% visible at birth (film: invisible at dz 213, ghost at 189, solid by 141). Pool: after warm-up most cars reuse a body (22 built / 11 reused in the first 14 s, flat after). Shader programs flat at 29. NOT done: spawning further out — tried at 440 and the bots died twice as often over 21 worlds (RACER 2 → 5, EXPERT 4 → 7), because density answers heat at spawn time and a cold player's refuelling rows arrived ~3 s late. Sim unchanged: same 21-world deaths as before (2 and 4).
+
 ## 2026-11-03 — AUDIT 2: civilians change lanes like drivers (jr3d-v38)
 
 - **What:** a civilian that signals now makes ONE lane change — checked clear first, driven as an S-curve, settled on the new lane centre — and points its nose along its path while it does (`traffic.js` `startLaneChange`, `vehicles.js`). If the lane is taken or does not exist, the driver thinks better of it and stays put. Only the cars cleared out of a newly opened opposing lane still slide.

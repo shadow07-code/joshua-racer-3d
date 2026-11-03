@@ -26,7 +26,7 @@ import * as __audio from "./audio.js";
 import { gearAt as __gearAt } from "./gearbox.js";
 window.__jr3d = {
   CAMERA: __CAM, ROAD: __ROAD, THREE, cp: __cp, audio: __audio, gearAt: __gearAt,
-  player, traffic, heat, car, chase, camera, road, particles, juice, pose, STEER, PHYS, scene, renderer, fx, effects,
+  player, traffic, heat, car, chase, camera, road, particles, juice, pose, STEER, PHYS, scene, renderer, fx, effects, trafficView,
   get state() { return state; }, get chain() { return chain; },
   clearTraffic(ahead = 1e6) { traffic.list.length = 0; traffic.coins.length = 0; traffic.nitros.length = 0; traffic.ramps.length = 0; traffic.nextRowZ = player.z + ahead; },
   setHeat(v) { heat.v = v; },

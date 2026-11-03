@@ -69,6 +69,14 @@ export function makeTrafficSystem(opts = {}) {
 // a fifth of a second, against a ~0.40s lane change. See tools/densitytest.mjs —
 // that tool exists because this was wrong for months and nothing measured it.
 export const SPAWN_ROW_GAP = 125;
+// WHERE TRAFFIC IS BORN. ~250 units from the lens, where the dusk fog still
+// shows 56% of a car — so render3d/vehicles.js FADES each one up out of the fog
+// colour over its first TRAFFIC_FADE units instead of letting it materialise.
+// Do NOT just spawn further out: density answers HEAT when a row is spawned
+// (heat.js heatDensity — the busier road that pulls a cold player back), and
+// rows born at 440 answered ~3 s late. Cold players starved: the bots died
+// twice as often over 21 worlds. See tools/trafficaudit.mjs.
+export const SPAWN_AHEAD = 220;
 
 function spawnRow(sys) {
   const r = Math.random();
@@ -255,7 +263,7 @@ const FLINCH_LIFT = 0.92;      // the driver comes off the throttle
 export { FLINCH_T };
 
 export function updateTraffic(sys, dt, playerZ, cbs, clearAheadDist = 0) {
-  const ahead = playerZ + 220;
+  const ahead = playerZ + SPAWN_AHEAD;
   if (clearAheadDist > 0 && sys.nextRowZ < playerZ + clearAheadDist) sys.nextRowZ = playerZ + clearAheadDist;
   while (sys.nextRowZ < ahead) spawnRow(sys);
   if (sys.oncomingOn) {

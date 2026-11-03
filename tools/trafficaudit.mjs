@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const imp = (p) => import(pathToFileURL(join(SRC, p)).href);
 
-const { PHYS, ROAD, HEAT, CAMERA, FOG } = await imp("config.js");
+const { PHYS, ROAD, HEAT, CAMERA, FOG, TRAFFIC_FADE } = await imp("config.js");
 const ST = await imp("stages.js");
 const H = await imp("heat.js");
 const { makePlayer, updatePlayer, playerBox } = await imp("entities/player.js");
@@ -159,8 +159,11 @@ for (const [name, pol] of [["NOVICE", novice], ["EXPERT", expert]]) {
   const born = runs.flatMap((r) => r.born), spread = runs.flatMap((r) => r.rowSpread);
   const bornMed = median(born), cam = chaseDist(0.9);
   line(`\n${name}  (lived ${median(runs.map((r) => r.t)).toFixed(0)}s, crashes ${median(runs.map((r) => r.crashesPerMin)).toFixed(1)}/min)`);
+  // render3d/vehicles.js fades a car up from the fog colour over TRAFFIC_FADE.span from its birth.
+  const fadeAt = (dz) => { const k = Math.max(0, Math.min(1, (dz - (T.SPAWN_AHEAD - TRAFFIC_FADE.span)) / TRAFFIC_FADE.span)); return k * k * (3 - 2 * k); };
+  const seenAt = (dz, night) => vis(dz + cam, night) * (1 - fadeAt(dz));
   line(`   POP-IN       cars appear ${bornMed.toFixed(0)} u ahead (p10 ${pct(born, 0.1).toFixed(0)}) = ${(bornMed + cam).toFixed(0)} u from the lens → ` +
-       `${(vis(bornMed + cam) * 100).toFixed(0)}% visible at dusk, ${(vis(bornMed + cam, 1) * 100).toFixed(0)}% at night  (want < 15%)`);
+       `${(seenAt(bornMed, 0) * 100).toFixed(0)}% visible at dusk, ${(seenAt(bornMed, 1) * 100).toFixed(0)}% at night  (want < 15%)`);
   line(`   ROWS         z-spread of a row when you reach it: median ${median(spread).toFixed(0)} u, p25 ${pct(spread, 0.25).toFixed(0)} u ` +
        `(a car is 14-22 long: < ~20 reads as a rank abreast)`);
   line(`   LANES        civilians off a lane centre ${(median(runs.map((r) => r.straddle)) * 100).toFixed(0)}% of the time, ` +

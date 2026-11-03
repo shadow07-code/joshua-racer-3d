@@ -5,8 +5,22 @@
 // road, lights brake lamps when they slow, and blinks amber turn signals.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { ONCOMING } from "../config.js";
-import { FLINCH_T } from "../entities/traffic.js";
+import { ONCOMING, TRAFFIC_FADE } from "../config.js";
+import { FLINCH_T, SPAWN_AHEAD } from "../entities/traffic.js";
+
+// FADE IN FROM THE FOG. Every material on a vehicle gets one extra line after
+// three.js's own fog: blend toward the fog colour by `uFade` (1 = all fog). The
+// vehicle's single uniform object is shared by all its materials, and the
+// injected source is identical for every car, so no extra shader programs.
+function addFade(mat, fade) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uFade = fade;
+    sh.fragmentShader = "uniform float uFade;\n" + sh.fragmentShader.replace(
+      "#include <fog_fragment>",
+      "#include <fog_fragment>\n#ifdef USE_FOG\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, uFade);\n#endif");
+  };
+  return mat;
+}
 
 function rbox(w, h, d, r) {
   r = r ?? Math.max(0.25, Math.min(w, h, d) * 0.3);
@@ -95,19 +109,11 @@ function makeVehicleMesh(skin, oncoming) {
   }
 
   g.scale.setScalar(0.85);
+  const fade = { value: 1 };
+  g.traverse((o) => { if (o.isMesh && o.material !== beamMat) addFade(o.material, fade); });
   // tailMat is shared by both lamps — adjust once to brake.
-  g.userData = { tailMat, headMat, beamMat, sigPos, sigNeg };
+  g.userData = { tailMat, headMat, beamMat, sigPos, sigNeg, fade };
   return g;
-}
-
-function disposeGroup(g) {
-  g.traverse((o) => {
-    if (o.isMesh) {
-      o.geometry?.dispose?.();
-      if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose?.());
-      else o.material?.dispose?.();
-    }
-  });
 }
 
 export function makeTrafficView(scene, road) {
@@ -115,6 +121,28 @@ export function makeTrafficView(scene, road) {
   const v = new THREE.Vector3();
   const live = new Set();
   let night = 0;
+  // A POOL of bodies per vehicle type. Every car used to get a brand-new model
+  // (5-8 rounded-box geometries, 8-9 materials, ~18 meshes) when it came into
+  // range and have it all disposed when it left — 70-75 times a minute, which on
+  // a phone is a steady drip of garbage collection and buffer uploads in the
+  // middle of the race. A body now goes back on the shelf and is reused.
+  const pool = new Map();
+  const keyOf = (car) => car.skin.shape + ":" + car.skin.color + (car.oncoming ? ":o" : "");
+  const stats = { built: 0, reused: 0 };
+  function acquire(car) {
+    const shelf = pool.get(keyOf(car));
+    if (shelf && shelf.length) { stats.reused++; const g = shelf.pop(); g.visible = true; return g; }
+    stats.built++;
+    const g = makeVehicleMesh(car.skin, car.oncoming); scene.add(g); return g;
+  }
+  function release(car, g) {
+    g.visible = false;
+    g.rotation.set(0, 0, 0);
+    g.userData.tumble = 0;
+    const k = keyOf(car);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(g);
+  }
 
   // Opposing cars are born far beyond the fog so they arrive as a real approach;
   // building their meshes that early would be pure waste, so nothing gets a body
@@ -127,7 +155,7 @@ export function makeTrafficView(scene, road) {
       if (car.z > playerZ + ONCOMING.cullAhead) continue;
       live.add(car);
       let g = meshes.get(car);
-      if (!g) { g = makeVehicleMesh(car.skin, car.oncoming); scene.add(g); meshes.set(car, g); }
+      if (!g) { g = acquire(car); meshes.set(car, g); }
 
       road.worldPos(car.z, car.x, v);
       g.position.set(v.x, v.y, v.z);          // the road has a grade now — ride it
@@ -151,7 +179,11 @@ export function makeTrafficView(scene, road) {
       // Everyone's lamps come up after dark; oncoming cars run a touch hotter
       // still, because those two points of light are the whole telegraph.
       ud.headMat.emissiveIntensity = (car.oncoming ? 1.6 : 0.6) + (car.oncoming ? 4.4 : 2.6) * night;
-      if (ud.beamMat) ud.beamMat.opacity = 0.07 * night;
+      // Born (or given a body) out in the haze: fade up over TRAFFIC_FADE.span.
+      const born = car.oncoming ? ONCOMING.cullAhead : SPAWN_AHEAD;
+      const fk = Math.max(0, Math.min(1, (car.z - playerZ - (born - TRAFFIC_FADE.span)) / TRAFFIC_FADE.span));
+      ud.fade.value = fk * fk * (3 - 2 * fk);
+      if (ud.beamMat) ud.beamMat.opacity = 0.07 * night * (1 - ud.fade.value);
 
       if (car.smashed) {
         ud.tumble = (ud.tumble || 0) + dt * 7;
@@ -169,11 +201,11 @@ export function makeTrafficView(scene, road) {
     }
 
     for (const [car, g] of meshes) {
-      if (!live.has(car)) { scene.remove(g); disposeGroup(g); meshes.delete(car); }
+      if (!live.has(car)) { release(car, g); meshes.delete(car); }
     }
   }
 
   function setNight(n) { night = n; }
 
-  return { update, setNight };
+  return { update, setNight, stats };
 }
