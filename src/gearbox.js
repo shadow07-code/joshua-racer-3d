@@ -28,3 +28,19 @@ export function gearAt(speed01) {
   }
   return { gear: GEAR_COUNT, rev: 1 };
 }
+
+// A GEARBOX WITH HYSTERESIS. gearAt() maps speed straight to a gear, so a speed
+// hovering at a boundary — heat draining, a shave topping it back up — flipped
+// the gear back and forth, and every upshift barks the exhaust: measured over
+// the EXPERT bot's runs, a shift was reversed within 1.5 s 26 times a minute.
+// A real box changes up at the line but only drops a gear once the revs have
+// sagged well below it, so the engine LUGS a little low in the gear first.
+const HYST = 0.35;   // of the lower gear's band, below the boundary, before a downshift
+export function makeShifter() { return { gear: 1 }; }
+export function shiftAt(sh, speed01) {
+  const s = Math.max(0, Math.min(1, speed01));
+  while (sh.gear < GEAR_COUNT && s >= BANDS[sh.gear]) sh.gear++;
+  while (sh.gear > 1 && s < BANDS[sh.gear - 1] - HYST * (BANDS[sh.gear - 1] - BANDS[sh.gear - 2])) sh.gear--;
+  const i = sh.gear - 1, within = (s - BANDS[i]) / (BANDS[i + 1] - BANDS[i]);
+  return { gear: sh.gear, rev: Math.max(0.3, Math.min(1, REV_FLOOR + (1 - REV_FLOOR) * within)) };
+}

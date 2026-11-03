@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-11-03 — AUDIT 5: the camera shakes for impacts; the gearbox holds a gear (jr3d-v41)
+
+- **What:** `juice.addShake` removed from every non-physical event — upshifts, near misses, chain and speed milestones, drift banks, heat tiers, nitro grabs, clutch saves, sector klaxons. Kept for crashes, smashes, the barrier, landings, ramp take-offs and a head-on's air buffet; OVERDRIVE in/out reduced (0.5 → 0.3, 0.35 → 0.2). Gearbox: `shiftAt()` with hysteresis (upshift at the line, drop a gear only 35% of the band below it) now drives the engine, the HUD and the shift bark.
+- **Why:** shake is the camera saying "something hit you". It was firing ~57 times a minute for things that hit nothing (EXPERT bot: 20 shaves, 25–32 upshifts, 4 heat tiers a minute), so a real knock had nothing to stand out against. The gearbox mapped speed straight to a gear and hunted when speed hovered at a boundary.
+- **Evidence:** non-impact shake triggers ~57/min → 0. Gear hunts (A→B→A within 1.5 s, crash recoveries excluded) 1.8/min → 0; upshift barks 32 → 25.5/min. Harnesses unchanged (presentation only).
+
 ## 2026-11-03 — AUDIT 4: cars touch instead of passing through each other (jr3d-v40)
 
 - **What:** while the player's model overlaps a car's model without a crash, `vehicles.js` nudges that car's DRAWN position out along the shortest way (≤ 4 u sideways, ≤ 10 u nose-to-boot), easing back once clear; each new touch fires `onContact` → a scrape on that side, sparks off the contact point, a knock through the body, a 12 ms buzz. The sim and its forgiving hitboxes are untouched.

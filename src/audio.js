@@ -237,11 +237,11 @@ export function stopEngine() {
 // redline, an upshift drops it back and it climbs again. `load` is the car's
 // longitudinal acceleration (player.accel01, -1..1): pulling opens the intake
 // and the rasp, lifting (or losing speed in a crash) brings the overrun pops.
-export function setEngine(speed01, load = 0) {
+export function setEngine(speed01, load = 0, gears = null) {
   if (!eng || !ctx) return;
   const e = eng, t = ctx.currentTime;
   const s = clamp(speed01, 0, 1.05);
-  const { gear, rev } = gearAt(Math.min(1, s));
+  const { gear, rev } = gears || gearAt(Math.min(1, s));
   const rpm = IDLE_RPM + (RED_RPM - IDLE_RPM) * rev + (gear - 1) * 120;
   const fire = (rpm / 60) * 4;                       // V8: four firings per revolution
   const pull = clamp(load, 0, 1), lift = clamp(-load, 0, 1);

@@ -46,7 +46,7 @@ import { makePose, updatePose, kickPose, resetPose } from "./render3d/pose.js";
 import { makeComposer } from "./render3d/postfx.js";
 import { makeScoreState, startScoring, tickScore, finalizeScore, bestEverScore } from "./scoring.js";
 import { makeHud } from "./hud.js";
-import { gearAt } from "./gearbox.js";
+import { makeShifter, shiftAt } from "./gearbox.js";
 import * as ui from "./ui.js";
 import { setPlayerName, getPlayerName, fetchTop, submitScore, flushPending, cachedTop } from "./leaderboard.js";
 
@@ -141,7 +141,9 @@ const SPEED_MILESTONES = [150, 180, 200];
 let speedMsIdx = 0;             // next speed milestone to fire
 const chainMsHit = new Set();   // chain milestones already celebrated this run
 const _shake = { x: 0, y: 0 };
-let lastGear = 1;               // for upshift detection (thud + kick)
+let lastGear = 1;               // for upshift detection (the exhaust bark)
+const shifter = makeShifter();  // the gearbox, with hysteresis (gearbox.js)
+let gearState = { gear: 1, rev: 0.55 };
 
 // First-run steering tutorial — shown once, then remembered.
 const TUTORIAL_KEY = "jr3d.tutorialSeen";
@@ -179,7 +181,7 @@ function resetWorld() {
   road.reset();            // rebuild the centerline from z=0, or the world loads skewed
   player.z = 0; player.x = 0; player.speed = PHYS.startSpeed;
   player.raceTime = 0; player.steerSmooth = 0; player.steerVis = 0; player.steerLock = 0;
-  player.vx = 0; player.slip = 0; player.accel01 = 0; player.lastSpeed = null; lastGear = 1;
+  player.vx = 0; player.slip = 0; player.accel01 = 0; player.lastSpeed = null; lastGear = 1; shifter.gear = 1;
   player.y = 0; player.vy = 0; player.airT = 0; player.airborne = false;
   player.invuln = 1.5;
   player.rampage = 0; player.throttle01 = HEAT.speedFloor;
@@ -275,7 +277,6 @@ function linkChain(quiet) {
   if (CHAIN.milestones.includes(chain) && !chainMsHit.has(chain)) {
     chainMsHit.add(chain);
     hud.popup("CHAIN ×" + chain, "combo", chain >= 30);
-    juice.addShake(0.18);
     sfxCombo(Math.min(12, chain));
   } else {
     sfxLink(chain);                               // the chain SINGS — see audio.js
@@ -497,7 +498,6 @@ function onDriftBanked(t, sum, sustained) {
   score.score += gain;
   linkChain();
   hud.popup((sustained ? "DRIFT KING +" : t > 1.4 ? "BIG DRIFT +" : "DRIFT +") + gain, "drift", sustained || t > 1.4);
-  juice.addShake(0.1);
 }
 
 // Clipping the barrier. It used to be a sound and nothing else; now the car
@@ -568,7 +568,7 @@ function stepRace(dt) {
     sector = sectorAt(idxNow);
     sectorBest = Math.max(sectorBest, idxNow);
     hud.sector(sector);
-    sfxAlert(); juice.addShake(0.3); juice.rumble([30, 40, 30]);
+    sfxAlert(); juice.rumble([30, 40, 30]);
     addHeat(heat, HEAT.sectorBonus);              // a clean top-up for getting here
     if (sector.oncoming && !traffic.oncomingOn) {
       startOncoming(traffic, player.z);
@@ -582,7 +582,6 @@ function stepRace(dt) {
   if (kmhNow > topSpeedKmh) topSpeedKmh = kmhNow;
   while (speedMsIdx < SPEED_MILESTONES.length && topSpeedKmh >= SPEED_MILESTONES[speedMsIdx]) {
     hud.popup(SPEED_MILESTONES[speedMsIdx] + " KM/H!", "milestone");
-    juice.addShake(0.15);
     speedMsIdx++;
   }
 
@@ -660,7 +659,6 @@ function stepRace(dt) {
       if (perfect || headOn || slung) juice.rumble(perfect ? 24 : 16);
       const gain = Math.round(SCORE.nearMissBonus * Math.max(1, chain) * precision);
       score.score += gain;
-      juice.addShake(0.05);
       nearMissTimer = 0.8;
       const label = slung ? "SLINGSHOT! +" + gain
         : headOn ? "HEAD-ON! +" + gain
@@ -741,7 +739,6 @@ function stepRace(dt) {
     linkChain();
     score.score += gotNitro * NITRO.value;
     sfxNitro();
-    juice.addShake(0.12);
     hud.popup("+HEAT", "nitro", true);
   }
 
@@ -808,7 +805,7 @@ function stepRace(dt) {
     player.rampage = 1;                            // the car model reads this for its aura
     rampageMsg = "OVERDRIVE!"; rampageMsgTimer = 1.6;
     sfxRampage(); setEngineRampage(true);
-    juice.slowMo(0.3, 0.45); juice.addShake(0.5); juice.rumble([60, 50, 60, 50, 120]);
+    juice.slowMo(0.3, 0.45); juice.addShake(0.3); juice.rumble([60, 50, 60, 50, 120]);
     effects.punchLens(9);                          // ...and blows wide open going in
     hud.popup("OVERDRIVE!", "milestone", true);
     if (tipOnce("overdrive")) hud.tip(TIPS.overdrive);
@@ -817,7 +814,7 @@ function stepRace(dt) {
     player.rampage = 0;
     rampageMsg = "CLEAR!"; rampageMsgTimer = 0.9;
     sfxShockwave(); setEngineRampage(false);
-    juice.addShake(0.35);
+    juice.addShake(0.2);
   }
   if (hev.flameoutStart) { rampageMsg = "FLAMEOUT — GET HEAT!"; rampageMsgTimer = HEAT.flameoutSeconds; sfxAlert(); }
   // Off the clock. A real escape — the siren had been going a while — is the
@@ -829,14 +826,13 @@ function stepRace(dt) {
       rampageMsg = "CLUTCH!"; rampageMsgTimer = 1.1;
       hud.popup("CLUTCH SAVE +" + HEAT.clutchScore.toLocaleString(), "clutch", true);
       sfxClutch();
-      juice.slowMo(0.22, 0.5); juice.addShake(0.2); juice.rumble([30, 30, 60]);
+      juice.slowMo(0.22, 0.5); juice.rumble([30, 30, 60]);
     } else if (rampageMsgTimer > 0 && rampageMsg.startsWith("FLAMEOUT")) {
       rampageMsgTimer = Math.min(rampageMsgTimer, 0.3);
     }
   }
   if (hev.tierTo > hev.tierFrom && hev.tierTo >= 2) {
     hud.popup(TIERS[hev.tierTo].name, "milestone", hev.tierTo === 3);
-    juice.addShake(0.12);
   }
   if (heat.dead) { endRun(); return; }
 
@@ -852,12 +848,13 @@ function stepRace(dt) {
   tickScore(score, player.z, heatScoreMul(heat));
 
   const speed01 = player.speed / PHYS.maxSpeed;
-  setEngine(speed01, player.accel01);
+  gearState = shiftAt(shifter, speed01);
+  setEngine(speed01, player.accel01, gearState);
   setTunnel(zoneBlend(player.z, "tunnel"));
-  // Upshift: a thud + a small kick so a gear change is felt, not just heard.
-  const gearNow = gearAt(speed01).gear;
-  if (gearNow > lastGear) { sfxShift(); juice.addShake(0.07); }
-  lastGear = gearNow;
+  // Upshift: the ignition cut and exhaust bark (audio.js). Heard, not shaken —
+  // the camera shakes for impacts only (see AUDIT.md §Juice).
+  if (gearState.gear > lastGear) sfxShift();
+  lastGear = gearState.gear;
   setWind(speed01);
   particles.update(dt);
   const fov = effects.update(dt, speed01, draftClose);
@@ -937,7 +934,7 @@ function render() {
   environment.follow(camera);
   hud.update({
     score: score.score, passed: traffic.passedCount, coins: coinsCollected,
-    speed01, chain, chainTimer, chainMul: chainMul(), nearMissTimer, crashFlash, ...gearAt(speed01),
+    speed01, chain, chainTimer, chainMul: chainMul(), nearMissTimer, crashFlash, ...gearState,
     sectorIdx, sectorName: sector.name,
     sectorProgress: (player.z - sectorStartZ(sectorIdx)) / Math.max(1, nextSectorZ(sectorIdx) - sectorStartZ(sectorIdx)),
     dist: player.z,
