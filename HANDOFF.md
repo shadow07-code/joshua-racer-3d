@@ -12,6 +12,8 @@ This doc is the single source of truth for picking the project back up.
 | **Service worker** | `jr3d-v41` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
+| **Audit** | `AUDIT.md` (2026-11-03) — measured findings, what was fixed, what is recommended next |
+| **Tuning log** | `TUNING_LOG.md` — one entry per change: what, why, evidence |
 
 The game is **complete and playable**: full arcade shell, traffic, scoring, rampage, helicopter,
 coins, audio, PWA install, and an online leaderboard. Persistent memory also lives in the Claude
@@ -270,6 +272,11 @@ fired four seconds into every run for doing nothing.
 ---
 
 ## 1. Open items (start here)
+
+0. **`AUDIT.md` §3, §6 and §7 are the next things to do** — visible escalation
+   (platoons), a less metronomic row cadence, faster civilians, merged vehicle
+   meshes for phones, and the owner's call on rivals. Each moves the balance or
+   adds a system, so each needs the owner's hands on the game first.
 
 1. **🟠 Still not PLAYED, only observed.** Verified in-browser: boots clean, the
    sector banner fires and reads, the sector HUD tracks, the result screen lays
