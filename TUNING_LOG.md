@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-11-03 — AUDIT 4: cars touch instead of passing through each other (jr3d-v40)
+
+- **What:** while the player's model overlaps a car's model without a crash, `vehicles.js` nudges that car's DRAWN position out along the shortest way (≤ 4 u sideways, ≤ 10 u nose-to-boot), easing back once clear; each new touch fires `onContact` → a scrape on that side, sparks off the contact point, a knock through the body, a 12 ms buzz. The sim and its forgiving hitboxes are untouched.
+- **Why:** the hitboxes are deliberately forgiving (a clipped corner is a dodge, not a death), which left the two models overlapping by up to ~9 units — nose into boot — with no reaction at all: a good driver's car passed straight through another 30 times a minute, mostly in the game's core move (tuck into a tow, swerve out late).
+- **Evidence:** trafficaudit TOUCHES (true model sizes, drawn at 0.85): EXPERT 29.5 touches/min, 3.08 s/min overlapping → 0.02 s/min left overlapping after the nudge; NOVICE 4.5/min → 0. Film: at dz 11 on a late swerve the truck is pushed clear, no interpenetration. Harnesses identical (render-only).
+
 ## 2026-11-03 — AUDIT 3: traffic comes out of the haze; bodies are reused (jr3d-v39)
 
 - **What:** every vehicle fades up from the fog colour over its first 70 units (`TRAFFIC_FADE`, a one-line fog blend injected into its materials — no extra shader programs); vehicle bodies go back to a pool per type instead of being rebuilt and disposed (`vehicles.js`).

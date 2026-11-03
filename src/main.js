@@ -18,7 +18,7 @@ import {
   initAudio, resumeAudio, suspendAudio, startEngine, stopEngine, setEngine, setEngineRampage,
   sfxNearMiss, sfxCombo, sfxBump, sfxCrash, sfxRampage, sfxShockwave, sfxBarrelDrop, sfxGameOver, sfxCoin, sfxShift,
   sfxNitro, sfxHorn, sfxLaunch, sfxLand, sfxAlert,
-  startSkid, stopSkid, setSkidLevel, sfxWhoosh, sfxPassBy, sfxSmash, setTunnel, startWind, setWind, stopWind,
+  startSkid, stopSkid, setSkidLevel, sfxWhoosh, sfxPassBy, sfxSmash, sfxScrape, setTunnel, startWind, setWind, stopWind,
   sfxLink, sfxClutch, sfxHonk,
   startHeliSound, stopHeliSound, isSfxEnabled, toggleSfx,
 } from "./audio.js";
@@ -74,6 +74,18 @@ const pose = makePose();
 const traffic = makeTrafficSystem();
 prepopulateTraffic(traffic, 500);
 const trafficView = makeTrafficView(scene, road);
+// Bodies touching without a crash (vehicles.js nudges the other car clear): a
+// scrape on that side, sparks off the contact point, and a knock through the
+// car — so a corner clip reads as trading paint, not as passing through.
+trafficView.onContact = (c, depth, ox, oz) => {
+  if (state !== STATE.RACE) return;
+  const side = Math.sign(c.x - player.x) || 1;
+  sfxScrape(Math.min(1, 0.35 + depth / 4), side);
+  road.worldPos(player.z + oz, player.x + ox, _pp);
+  particles.wallSparks(_pp.x, _pp.y + (player.y || 0), _pp.z, backAt(player.z), side, 5);
+  kickPose(pose, -side * 1.2, side * 0.6);
+  juice.rumble(12);
+};
 const coinsView = makeCoinsView(scene, road);
 const nitroView = makeNitroView(scene, road);
 const rampsView = makeRampsView(scene, road);
@@ -911,7 +923,7 @@ function render() {
   // old half-on/half-off 70ms strobe, which made the car you are steering out
   // of trouble invisible for half of the moment you most need to see it.
   car.root.visible = !(state === STATE.RACE && player.invuln > 0 && performance.now() % 150 < 45);
-  trafficView.update(traffic, FIXED_DT, player.z);
+  trafficView.update(traffic, FIXED_DT, player.z, player);
   coinsView.update(traffic, player.z);
   nitroView.update(traffic, player.z);
   rampsView.update(traffic, player.z);

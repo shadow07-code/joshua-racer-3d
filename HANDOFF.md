@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v39` — **bump on every code change** |
+| **Service worker** | `jr3d-v40` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 
@@ -546,6 +546,7 @@ Everything numeric lives in **`src/config.js`**.
 | How long after leaving a tow a shave still counts | `SLINGSHOT.window` | 1.6s — generous, because it only ever pays on the SAME car |
 | Hill size | `CURVE.elevAmp1/2` | 9 / 6 → road spans y 0–30 |
 | Hill length | `CURVE.elevFreq1/2` | ~1100 / ~2600-unit wavelengths |
+| Contact nudge | `vehicles.js` `MAX_NUDGE_X` 4 / `MAX_NUDGE_Z` 10, player model ±4.95 × ±9.1, traffic drawn at 0.85 | render-only: a touching car is drawn pushed clear; `trafficView.onContact` (main.js) does the scrape + sparks |
 | Lens punch | `effects.punchLens(deg)` calls in `main.js` | shave +1.5…+4.5 (by tightness), OVERDRIVE +9, smash −1.5, crash −5; decays at 6/s, attacks in ~2 frames; Comfort Mode ignores it |
 | Slipstream on screen | `effects.update(dt, speed01, draftClose)` | tow closeness adds +0.32 vignette, +1.0 streak intensity, +0.5 streak speed; attack 10/s, release 5/s |
 | Near-miss time dip | `juice.slowMo(0.18, 0.55)` on shaves ≥ 0.55 tight | eased; costs the same sim time as the old 50 ms freeze |

@@ -26,9 +26,10 @@ const seed = (s) => { let a = s >>> 0; Math.random = () => { a |= 0; a = (a + 0x
 const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[(a.length - 1) >> 1] : 0; };
 const pct = (xs, q) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : 0; };
 
-// The player's MODEL (render3d/models.js: ~10 wide with the wheels, ~18 long) and
-// a traffic car's model (its skin, w × h) — what the eye sees touching.
-const CAR_VIS_X = 5, CAR_VIS_Z = 9;
+// The player's MODEL (render3d/models.js: ~9.9 wide with the pods, ~18.2 long) and
+// a traffic car's model (its skin, w × h, drawn at 0.85) — what the eye sees
+// touching. render3d/vehicles.js nudges a touching car out by up to MAX_NUDGE.
+const CAR_VIS_X = 4.95, CAR_VIS_Z = 9.1, VIS_SCALE = 0.85, MAX_NUDGE_X = 4, MAX_NUDGE_Z = 10;
 
 // The EXPERT from heattest: plays the line, looks before it swerves.
 function expert(sys, p) {
@@ -77,7 +78,7 @@ function audit(policy, seconds) {
   const p = makePlayer(); const h = H.makeHeat();
   const seen = new Set(), born = [], rows = new Map(), rowSpread = [];
   let t = 0, carT = 0, straddleT = 0, crabT = 0, crabYaw = 0;
-  let ghostFrames = 0, ghostEps = 0, inGhost = false, ghostDepth = [], depthNow = 0, crashes = 0;
+  let ghostFrames = 0, ghostEps = 0, inGhost = false, ghostDepth = [], depthNow = 0, crashes = 0, residualFrames = 0;
   for (const c of sys.list) seen.add(c);
   while (t < seconds && !h.dead) {
     p.throttle01 = H.heatSpeed01(h);
@@ -122,16 +123,23 @@ function audit(policy, seconds) {
       if (c.driftVx && !c.lcDur && Math.abs(c.driftVx) > 0.5) crabT += DT;
     }
     // GHOSTING: the two MODELS overlap, but the collision box says no contact.
-    let ghost = false, depth = 0;
+    let ghost = false, depth = 0, residual = false;
     if (!h.overdrive && p.invuln <= 0 && !p.airborne && !T.checkTrafficHit(sys, playerBox(p), p.y)) {
       for (const c of sys.list) {
         if (c.smashed) continue;
-        const ox = CAR_VIS_X + c.skin.w / 2 - Math.abs(c.x - p.x);
-        const oz = CAR_VIS_Z + c.skin.h / 2 - Math.abs(c.z - p.z);
-        if (ox > 0 && oz > 0) { ghost = true; depth = Math.max(depth, Math.min(ox, oz)); }
+        const hx = VIS_SCALE * c.skin.w / 2, hz = VIS_SCALE * c.skin.h / 2;
+        const ox = CAR_VIS_X + hx - Math.abs(c.x - p.x);
+        const oz = CAR_VIS_Z + hz - Math.abs(c.z - p.z);
+        // The shortest way out (as vehicles.js resolves it).
+        if (ox > 0 && oz > 0) {
+          ghost = true;
+          const side = ox / (CAR_VIS_X + hx) < oz / (CAR_VIS_Z + hz);
+          depth = Math.max(depth, side ? ox : oz);
+          if ((side ? ox - MAX_NUDGE_X : oz - MAX_NUDGE_Z) > 0) residual = true;
+        }
       }
     }
-    if (ghost) { ghostFrames++; depthNow = Math.max(depthNow, depth); if (!inGhost) ghostEps++; }
+    if (ghost) { ghostFrames++; if (residual) residualFrames++; depthNow = Math.max(depthNow, depth); if (!inGhost) ghostEps++; }
     else if (inGhost) { ghostDepth.push(depthNow); depthNow = 0; }
     inGhost = ghost;
     // Crashes, as heattest bills them.
@@ -146,7 +154,7 @@ function audit(policy, seconds) {
   const min = t / 60;
   return { t, born, rowSpread, straddle: straddleT / carT, crab: crabT / carT,
     spawnsPerMin: born.length / min, ghostPerMin: ghostEps / min, ghostSecPerMin: ghostFrames * DT / min,
-    ghostDepth: median(ghostDepth), crashesPerMin: crashes / min };
+    ghostDepth: median(ghostDepth), residualSecPerMin: residualFrames * DT / min, crashesPerMin: crashes / min };
 }
 
 // Fog: three.js FogExp2 shows an object at exp(-(density × distance)²) of full strength.
@@ -168,7 +176,8 @@ for (const [name, pol] of [["NOVICE", novice], ["EXPERT", expert]]) {
        `(a car is 14-22 long: < ~20 reads as a rank abreast)`);
   line(`   LANES        civilians off a lane centre ${(median(runs.map((r) => r.straddle)) * 100).toFixed(0)}% of the time, ` +
        `crabbing (sideways, nose straight) ${(median(runs.map((r) => r.crab)) * 100).toFixed(0)}% of the time`);
-  line(`   GHOSTING     models overlap with no contact ${median(runs.map((r) => r.ghostPerMin)).toFixed(1)}×/min, ` +
-       `${median(runs.map((r) => r.ghostSecPerMin)).toFixed(2)} s/min, median depth ${median(runs.map((r) => r.ghostDepth)).toFixed(1)} u`);
+  line(`   TOUCHES      models touch with no crash ${median(runs.map((r) => r.ghostPerMin)).toFixed(1)}×/min, ` +
+       `${median(runs.map((r) => r.ghostSecPerMin)).toFixed(2)} s/min, median depth ${median(runs.map((r) => r.ghostDepth)).toFixed(1)} u — ` +
+       `left overlapping after the nudge: ${median(runs.map((r) => r.residualSecPerMin)).toFixed(2)} s/min`);
   line(`   CHURN        ${median(runs.map((r) => r.spawnsPerMin)).toFixed(0)} cars built + thrown away per minute`);
 }

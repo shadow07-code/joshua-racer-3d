@@ -131,7 +131,7 @@ export function makeTrafficView(scene, road) {
   const stats = { built: 0, reused: 0 };
   function acquire(car) {
     const shelf = pool.get(keyOf(car));
-    if (shelf && shelf.length) { stats.reused++; const g = shelf.pop(); g.visible = true; return g; }
+    if (shelf && shelf.length) { stats.reused++; const g = shelf.pop(); g.visible = true; g.userData.nx = g.userData.nz = 0; g.userData.touching = false; return g; }
     stats.built++;
     const g = makeVehicleMesh(car.skin, car.oncoming); scene.add(g); return g;
   }
@@ -144,10 +144,43 @@ export function makeTrafficView(scene, road) {
     pool.get(k).push(g);
   }
 
+  // CONTACT. The collision boxes are forgiving on purpose (traffic.js: clipping
+  // a corner is a great dodge, not a cheap death) — so forgiving that the two
+  // MODELS overlapped by up to ~9 units, nose into boot, 30+ times a minute for
+  // a good driver, and your car simply passed through theirs. Now, while the
+  // bodies overlap, the other car is NUDGED out along the shortest way out (its
+  // drawn position only — the sim, and so the rules, are untouched) and
+  // `onContact` fires once per touch for the sparks and the scrape. The nudge
+  // eases back once you are clear.
+  // Sideways a touch is a few units of paint; nose-to-boot it is a car being
+  // shoved ahead by the one ramming it, right up to the crash.
+  const P_HX = 4.95, P_HZ = 9.1, MAX_NUDGE_X = 4, MAX_NUDGE_Z = 10;
+  const view = { update: null, setNight: null, stats, onContact: null };
+  function contact(car, ud, player, dt) {
+    let px = 0, pz = 0;
+    if (player && !car.smashed && player.invuln <= 0 && (player.y || 0) < 2) {
+      const hx = 0.85 * car.skin.w / 2, hz = 0.85 * car.skin.h / 2;     // the model is drawn at 0.85
+      const dx = car.x - player.x, dz = car.z - player.z;
+      const ox = P_HX + hx - Math.abs(dx), oz = P_HZ + hz - Math.abs(dz);
+      if (ox > 0 && oz > 0) {
+        if (ox / (P_HX + hx) < oz / (P_HZ + hz)) px = (Math.sign(dx) || 1) * Math.min(ox, MAX_NUDGE_X);
+        else pz = (Math.sign(dz) || 1) * Math.min(oz, MAX_NUDGE_Z);
+        if (!ud.touching && view.onContact) {
+          view.onContact(car, Math.max(Math.abs(px), Math.abs(pz)),
+            px ? Math.sign(dx) * P_HX : dx / 2, pz ? Math.sign(dz) * P_HZ : Math.max(-P_HZ, Math.min(P_HZ, dz)));
+        }
+        ud.touching = true;
+      } else ud.touching = false;
+    } else ud.touching = false;
+    const k = Math.exp(-dt * 5);
+    ud.nx = Math.abs(px) >= Math.abs(ud.nx || 0) ? px : ud.nx * k;
+    ud.nz = Math.abs(pz) >= Math.abs(ud.nz || 0) ? pz : ud.nz * k;
+  }
+
   // Opposing cars are born far beyond the fog so they arrive as a real approach;
   // building their meshes that early would be pure waste, so nothing gets a body
   // until it is close enough to be seen.
-  function update(sys, dt, playerZ = 0) {
+  function update(sys, dt, playerZ = 0, player = null) {
     const now = performance.now();
     live.clear();
 
@@ -157,7 +190,9 @@ export function makeTrafficView(scene, road) {
       let g = meshes.get(car);
       if (!g) { g = acquire(car); meshes.set(car, g); }
 
-      road.worldPos(car.z, car.x, v);
+      const ud = g.userData;
+      contact(car, ud, player, dt);
+      road.worldPos(car.z + ud.nz, car.x + ud.nx, v);
       g.position.set(v.x, v.y, v.z);          // the road has a grade now — ride it
       // Opposing traffic faces back down the road at the player. YXZ order so the
       // yaw is applied first and the pitch is then about the car's OWN long axis:
@@ -175,7 +210,6 @@ export function makeTrafficView(scene, road) {
       // sliding sideways like a shopping trolley.
       if (car.driftVx && !car.smashed) g.rotation.y += onc * 0.7 * Math.atan2(car.driftVx, Math.max(10, Math.abs(car.speed)));
 
-      const ud = g.userData;
       // Everyone's lamps come up after dark; oncoming cars run a touch hotter
       // still, because those two points of light are the whole telegraph.
       ud.headMat.emissiveIntensity = (car.oncoming ? 1.6 : 0.6) + (car.oncoming ? 4.4 : 2.6) * night;
@@ -207,5 +241,6 @@ export function makeTrafficView(scene, road) {
 
   function setNight(n) { night = n; }
 
-  return { update, setNight, stats };
+  view.update = update; view.setNight = setNight;
+  return view;
 }
