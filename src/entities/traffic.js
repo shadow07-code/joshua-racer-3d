@@ -39,6 +39,7 @@ function skinHalfZ(s) { return s.h / 2; }
 function pickSkin() { return TRAFFIC_TYPES[(Math.random() * TRAFFIC_TYPES.length) | 0]; }
 const LANE_W = (ROAD.halfWidth * 2) / LANES;
 function laneToX(laneIdx) { return -ROAD.halfWidth + LANE_W * (laneIdx + 0.5); }
+function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor((x + ROAD.halfWidth) / LANE_W))); }
 
 // Once the opposing lane is live, same-direction cars must never wander into it —
 // this is the inner edge of their world.
@@ -191,6 +192,7 @@ export function startOncoming(sys, playerZ) {
   sys.nextOncomingZ = playerZ + ONCOMING.spawnAhead;
   if (sys.lastGapLane <= ONCOMING.lane) sys.lastGapLane = ONCOMING.lane + 1;
   for (const c of sys.list) {
+    if (c.lcDur && c.lcLane <= ONCOMING.lane) { c.lcDur = 0; c.driftVx = 0; }   // not into THAT lane now
     if (c.smashed || c.oncoming || c.x >= WITH_FLOW_MIN_X) continue;
     if (c.z > playerZ + 150) c.x = WITH_FLOW_MIN_X;
     else { c.driftVx = 11; c.pendingDriftVx = 11; c.signalT = 0; c.evadeTo = WITH_FLOW_MIN_X; }
@@ -211,6 +213,23 @@ function driftBlocked(cars, c, dir = c.driftVx > 0 ? 1 : -1) {
     if (dx < cHx + skinHalfX(o.skin) + 8) return true;
   }
   return false;
+}
+
+// A LANE CHANGE: one lane, signalled, checked, and driven as an S-curve — out
+// of the old lane, across, and settled in the new one. Civilians used to slide
+// sideways at a constant rate, nose straight ahead, until they hit something or
+// the barrier: in the audit they were crabbing 36% of the time they were on
+// screen and off a lane centre 38% of it. A driver who signals and then thinks
+// better of it (the lane is taken, or there is no lane there) just stays put.
+function startLaneChange(sys, c) {
+  const dir = Math.sign(c.pendingDriftVx || 0);
+  if (!dir) return;
+  const lane = laneOf(c.x), to = lane + dir;
+  const minLane = sys.oncomingOn ? ONCOMING.lane + 1 : 0;
+  if (to < minLane || to >= LANES || driftBlocked(sys.list, c, dir)) return;
+  c.lcFrom = c.x; c.lcTo = laneToX(to); c.lcLane = to; c.lcDir = dir; c.lcT = 0;
+  c.lcDur = Math.abs(c.lcTo - c.lcFrom) / Math.abs(c.pendingDriftVx);   // ~2-4 s, like a real one
+  c.driftVx = dir * 0.01;                         // keeps the indicator going until it is done
 }
 
 export function smashCar(c, fromX = 0) {
@@ -269,12 +288,25 @@ export function updateTraffic(sys, dt, playerZ, cbs, clearAheadDist = 0) {
     if (!c.oncoming) {
       if (c.signalT > 0) {
         c.signalT -= dt;
-        if (c.signalT <= 0) c.driftVx = c.pendingDriftVx;
+        if (c.signalT <= 0 && c.evadeTo == null) startLaneChange(sys, c);
+      }
+      if (c.lcDur) {
+        // Mid-change, a car that suddenly finds the lane taken holds where it is
+        // (indicator still on) until it clears.
+        if (!driftBlocked(sys.list, c, c.lcDir)) {
+          c.lcT = Math.min(c.lcDur, c.lcT + dt);
+          const k = c.lcT / c.lcDur, e = k * k * (3 - 2 * k);
+          const nx = c.lcFrom + (c.lcTo - c.lcFrom) * e;
+          c.driftVx = dt > 0 ? (nx - c.x) / dt : 0;     // what vehicles.js turns the nose by
+          if (Math.abs(c.driftVx) < 0.01) c.driftVx = c.lcDir * 0.01;
+          c.x = nx;
+          if (c.lcT >= c.lcDur) { c.lcDur = 0; c.driftVx = 0; c.laneIdx = c.lcLane; }
+        }
       }
       // An evading car (cleared out of the newly-live opposing lane) drifts to a
       // set target and ignores the blocked test — nudging through is a far better
       // outcome than being stranded in the path of a head-on.
-      if (c.driftVx && (c.evadeTo != null || !driftBlocked(sys.list, c))) {
+      else if (c.driftVx && c.evadeTo != null) {
         c.x += c.driftVx * dt;
         const lim = halfRoad - 6;
         const limNeg = sys.oncomingOn ? WITH_FLOW_MIN_X : -lim;

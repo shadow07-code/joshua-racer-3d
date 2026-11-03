@@ -142,6 +142,10 @@ export function makeTrafficView(scene, road) {
       // pushed and settles again — one quick arc, so it reads as a startled
       // driver rather than a lane change.
       if (car.flinchT > 0) g.rotation.y += onc * car.flinchDir * 0.16 * Math.sin(Math.PI * (1 - car.flinchT / FLINCH_T));
+      // A car changing lanes points where it is going (traffic.js lane changes):
+      // a share of its real angle of travel, so it steers across rather than
+      // sliding sideways like a shopping trolley.
+      if (car.driftVx && !car.smashed) g.rotation.y += onc * 0.7 * Math.atan2(car.driftVx, Math.max(10, Math.abs(car.speed)));
 
       const ud = g.userData;
       // Everyone's lamps come up after dark; oncoming cars run a touch hotter

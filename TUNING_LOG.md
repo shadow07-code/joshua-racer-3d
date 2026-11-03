@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-11-03 — AUDIT 2: civilians change lanes like drivers (jr3d-v38)
+
+- **What:** a civilian that signals now makes ONE lane change — checked clear first, driven as an S-curve, settled on the new lane centre — and points its nose along its path while it does (`traffic.js` `startLaneChange`, `vehicles.js`). If the lane is taken or does not exist, the driver thinks better of it and stays put. Only the cars cleared out of a newly opened opposing lane still slide.
+- **Why:** they used to slide sideways at a constant rate, nose dead ahead, until they hit a car or the barrier — the single most "procedural" thing on screen.
+- **Evidence:** `node tools/trafficaudit.mjs` (new): civilians crabbing 36–38% → 0% of their on-screen time; off a lane centre 38% → 16–17% (only mid-change). heattest: NOVICE 3,432 → 4,255, RACER 12,103 → 11,912, EXPERT 15,533 → 19,911, Q unchanged (7/7 to RUSH HOUR); density worst 2.79.
+
 ## 2026-11-03 — AUDIT 1: the sound is a mix, not a pile of beeps (jr3d-v37)
 
 - **What:** `audio.js` rewritten: world + UI buses into a bus compressor and limiter; a V8 engine built from firing harmonics, half-order burble, lope, soft clip, intake noise, ignition cut + exhaust bark on upshifts and overrun crackle on lift-off; wind + a road-roar layer; tonal tyre squeal; a pass-by (air + Doppler hum, panned) for every car you overtake; shaves, honks and impacts on the side they happen; crashes layered (thump + crunch + metal + debris) with the world ducked under them; OVERDRIVE smashes finally make a sound; a short concrete reverb in tunnels; ±5% variation on every play; no square waves left.

@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v37` — **bump on every code change** |
+| **Service worker** | `jr3d-v38` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 
@@ -406,6 +406,7 @@ src/
   leaderboard.js  leaderboard client (fetch/submit + offline cache + pending retry; jr3d.* keys)
   comfort.js      Comfort Mode parameter sets
   render3d/pose.js  what the car's BODY does: nose, lean, road buzz, wheel spin, tyre scrub (pure math)
+  (tools/trafficaudit.mjs — what traffic LOOKS like it is doing: pop-in, ranks, lane changes, ghosting, churn)
   pwa.js          SW registration + install funnel (splash/button/banner) + landscape gate
   entities/
     player.js     speed ramp, asymmetric steer ease, LATERAL MOMENTUM + slip, fences, weight transfer
