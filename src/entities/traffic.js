@@ -285,7 +285,7 @@ export function updateTraffic(sys, dt, playerZ, cbs, clearAheadDist = 0) {
     }
 
     if (!c.passed && c.z < playerZ - 4) {
-      c.passed = true; sys.passedCount++; cbs?.onPassed?.();
+      c.passed = true; sys.passedCount++; cbs?.onPassed?.(c);
     }
     if (!c.nearMissed && c.passed && Math.abs(c.z - playerZ) < 18) {
       const dx = Math.abs(c.x - (cbs?.playerX ?? 0));

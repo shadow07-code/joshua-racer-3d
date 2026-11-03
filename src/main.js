@@ -18,7 +18,7 @@ import {
   initAudio, resumeAudio, suspendAudio, startEngine, stopEngine, setEngine, setEngineRampage,
   sfxNearMiss, sfxCombo, sfxBump, sfxCrash, sfxRampage, sfxShockwave, sfxBarrelDrop, sfxGameOver, sfxCoin, sfxShift,
   sfxNitro, sfxHorn, sfxLaunch, sfxLand, sfxAlert,
-  startSkid, stopSkid, setSkidLevel, sfxWhoosh, startWind, setWind, stopWind,
+  startSkid, stopSkid, setSkidLevel, sfxWhoosh, sfxPassBy, sfxSmash, setTunnel, startWind, setWind, stopWind,
   sfxLink, sfxClutch, sfxHonk,
   startHeliSound, stopHeliSound, isSfxEnabled, toggleSfx,
 } from "./audio.js";
@@ -31,6 +31,7 @@ import { makeTrafficView } from "./render3d/vehicles.js";
 import { makeCoinsView } from "./render3d/coins.js";
 import { makeNitroView } from "./render3d/nitro.js";
 import { makeRampsView } from "./render3d/ramps.js";
+import { zoneBlend } from "./render3d/zones.js";
 import { makeCopsSystem, updateCops, checkBarrelHit } from "./entities/cops.js";
 import { makeCopsView } from "./render3d/cops3d.js";
 import { makeScene } from "./render3d/scene.js";
@@ -269,8 +270,9 @@ function linkChain(quiet) {
   }
 }
 
-function registerSmash() {
+function registerSmash(c) {
   linkChain();                                    // ...which rings the next note
+  sfxSmash(c && c.x >= player.x ? 1 : -1);
   score.score += SCORE.smashBonus * chain;
   juice.hitStop(0.035); juice.addShake(0.14); juice.rumble(35);
   effects.punchLens(-1.5);
@@ -284,7 +286,7 @@ function registerSmash() {
 // hot player shrugs off a mistake that kills a cold one. That is the whole
 // incentive structure in one line: driving aggressively is the SAFE play, and
 // the run ends when you have nothing left to spend, not when a counter hits zero.
-function takeHit(severity, invulnSec) {
+function takeHit(severity, invulnSec, side = 0) {
   applyCollisionLoss(player, severity, invulnSec);
   // The chain is the real casualty of a crash — more than the heat, that is what
   // the player mourns, and what makes them drive better next time.
@@ -298,7 +300,7 @@ function takeHit(severity, invulnSec) {
   // having your thumb ignored for half a second is what made a crash feel like
   // losing the car rather than taking a knock.
   player.steerLock = 0.3;
-  sfxCrash();
+  sfxCrash(side);
   juice.hitStop(0.09); juice.addShake(0.55); juice.rumble([50, 40, 90]);
   effects.punchLens(-5);                          // the lens flinches IN on impact
   emitImpact(1);
@@ -490,7 +492,7 @@ function onDriftBanked(t, sum, sustained) {
 // jolts (the lean spring in pose.js takes the sudden stop of the slide, and this
 // adds the knock) and the camera and the phone both feel it.
 function onFenceBump() {
-  sfxBump();
+  sfxBump(Math.sign(player.edgeContact || 0));
   juice.addShake(0.1);
   juice.rumble(18);
   kickPose(pose, -player.edgeContact * 1.5, 0);
@@ -503,7 +505,7 @@ function onLanded(air) {
   score.score += gain;
   linkChain();
   bestAir = Math.max(bestAir, air);
-  sfxLand();
+  sfxLand(0.6 + 0.5 * Math.min(1, air));
   juice.addShake(JUMP.landShake * (0.6 + 0.5 * Math.min(1, air)));
   juice.rumble(Math.round(30 + 60 * Math.min(1, air)));
   emitTyreSmoke(0.22, 0.8);                        // the puff off a hard touchdown
@@ -589,9 +591,12 @@ function stepRace(dt) {
   updateTraffic(traffic, dt, player.z, {
     playerX: player.x,
     playerY: player.y,
-    onPassed: () => {
+    onPassed: (c) => {
       score.score += SCORE.passBonus * Math.max(1, chain);
-
+      // Every car you go past close enough to hear goes past audibly, on its side.
+      if (c && !c.smashed && !player.airborne && Math.abs(c.x - player.x) < 46) {
+        sfxPassBy(c.x - player.x, c.skin.shape, player.speed - c.speed);
+      }
     },
     onNearMiss: (tightness = 0, car2 = null) => {
       const kmh = player.speed / PHYS.maxSpeed * PHYS.topSpeedKmh;
@@ -608,17 +613,18 @@ function stepRace(dt) {
       if (slung) { draftCar = null; slingshots++; }
       const precision = (1 + SCORE.precisionMax * tightness)
         * (headOn ? ONCOMING.nearMissMul : 1) * (slung ? SLINGSHOT.scoreMul : 1);
-      if (headOn) { sfxHorn(); juice.addShake(0.16); }
+      const side = car2 ? Math.sign(car2.x - player.x) : 0;
+      if (headOn) { sfxHorn(side || -1); juice.addShake(0.16); }
       // EVERY SHAVE IS NOW AUDIBLE. It never was: the only sfx call sat behind a
       // >=100 km/h gate that the 0.60 speed floor (= 120 km/h) made unreachable,
       // so the best and most frequent moment in the loop happened in silence.
       // A band of noise sweeping DOWN in pitch is what a pass-by actually sounds
       // like, and that Doppler drop is most of why a near miss feels near.
-      sfxWhoosh(tightness);
+      sfxWhoosh(tightness, side);
       // ...and the car you shaved lets you know about it (it also flinches —
       // traffic.js). Only on the properly close ones, and never in a pile-up.
       if (!headOn && tightness >= 0.7 && raceTime - lastHonkT > 1.2) {
-        sfxHonk(car2 && car2.skin.shape);
+        sfxHonk(car2 && car2.skin.shape, side);
         lastHonkT = raceTime;
       }
       // FUEL. A shave is the main way heat goes back in — tighter pays more, and
@@ -678,7 +684,7 @@ function stepRace(dt) {
     let t, guard = 0;
     while ((t = checkTrafficHit(traffic, box, player.y)) && guard++ < 8) {
       smashCar(t, player.x);
-      registerSmash();
+      registerSmash(t);
       addHeat(heat, HEAT.smash);
     }
   } else if (player.invuln <= 0) {
@@ -692,7 +698,7 @@ function stepRace(dt) {
       // A head-on arrives at roughly double the closing speed and hurts to match.
       const headOn = !!t.oncoming;
       if (headOn) juice.addShake(0.4);
-      takeHit(headOn ? ONCOMING.hitSeverity : 0.5, headOn ? 1.6 : 1.4);
+      takeHit(headOn ? ONCOMING.hitSeverity : 0.5, headOn ? 1.6 : 1.4, -away);
     }
     // Flaming barrel (skipped if a traffic hit this frame already granted invuln).
     if (player.invuln <= 0 && !player.airborne) {
@@ -834,7 +840,8 @@ function stepRace(dt) {
   tickScore(score, player.z, heatScoreMul(heat));
 
   const speed01 = player.speed / PHYS.maxSpeed;
-  setEngine(speed01);
+  setEngine(speed01, player.accel01);
+  setTunnel(zoneBlend(player.z, "tunnel"));
   // Upshift: a thud + a small kick so a gear change is felt, not just heard.
   const gearNow = gearAt(speed01).gear;
   if (gearNow > lastGear) { sfxShift(); juice.addShake(0.07); }

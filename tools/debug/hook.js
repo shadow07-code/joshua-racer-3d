@@ -109,3 +109,102 @@ window.__towFilm = async function (name, heat) {
     save: name });
   return out;
 };
+
+// ── AUDIO LAB ── Renders voices into an OfflineAudioContext (SILENT — an offline
+// context never reaches the speakers), measures them and saves WAVs to
+// tools/debug/shots/<name>.wav for a human to audition later. Use on a freshly
+// loaded page that has NOT started a race (no live AudioContext).
+// script: [[t, fn], ...] — fn runs at render time t (seconds), so it sees
+// ctx.currentTime = t exactly as the game would.
+window.__wav = function (buf) {
+  var n = buf.length, ch = buf.numberOfChannels, sr = buf.sampleRate, bytes = 44 + n * ch * 2, ab = new ArrayBuffer(bytes), v = new DataView(ab);
+  var w = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, bytes - 8, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, ch, true); v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, n * ch * 2, true);
+  var data = []; for (var c = 0; c < ch; c++) data.push(buf.getChannelData(c));
+  var o = 44; for (var i = 0; i < n; i++) for (var c2 = 0; c2 < ch; c2++) { var s = Math.max(-1, Math.min(1, data[c2][i])); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); o += 2; }
+  var b = new Uint8Array(ab), str = ""; for (var k = 0; k < b.length; k += 0x8000) str += String.fromCharCode.apply(null, b.subarray(k, k + 0x8000));
+  return "data:audio/wav;base64," + btoa(str);
+};
+window.__fft = function (re) {   // in-place radix-2 magnitude spectrum of a power-of-two window
+  var n = re.length, im = new Float64Array(n), j = 0;
+  for (var i = 1; i < n; i++) { var bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { var t = re[i]; re[i] = re[j]; re[j] = t; } }
+  for (var len = 2; len <= n; len <<= 1) {
+    var ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (var s = 0; s < n; s += len) { var cr = 1, ci = 0;
+      for (var k = 0; k < len / 2; k++) { var a = s + k, b2 = a + len / 2, xr = re[b2] * cr - im[b2] * ci, xi = re[b2] * ci + im[b2] * cr;
+        re[b2] = re[a] - xr; im[b2] = im[a] - xi; re[a] += xr; im[a] += xi; var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr; } } }
+  var mag = new Float64Array(n / 2); for (var q = 0; q < n / 2; q++) mag[q] = Math.hypot(re[q], im[q]); return mag;
+};
+window.__measure = function (buf) {
+  var L = buf.getChannelData(0), R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L, n = L.length, sr = buf.sampleRate;
+  var peak = 0, clip = 0, first = -1, sumL = 0, sumR = 0;
+  for (var i = 0; i < n; i++) { var a = Math.max(Math.abs(L[i]), Math.abs(R[i])); if (a > peak) peak = a; if (a >= 0.999) clip++; if (first < 0 && a > 1e-4) first = i; sumL += L[i] * L[i]; sumR += R[i] * R[i]; }
+  var win = Math.round(sr * 0.05), best = 0, bestAt = 0;
+  for (var s = 0; s + win <= n; s += win >> 1) { var e = 0; for (var k = s; k < s + win; k++) e += (L[k] * L[k] + R[k] * R[k]) / 2; e = Math.sqrt(e / win); if (e > best) { best = e; bestAt = s; } }
+  // Onset: ms from the first sound to half the peak level — ~0 means it starts with a click.
+  var onset = -1; if (first >= 0) for (var j2 = first; j2 < n; j2++) if (Math.max(Math.abs(L[j2]), Math.abs(R[j2])) >= peak * 0.5) { onset = (j2 - first) / sr * 1000; break; }
+  // Tail: last moment above -50 dB of the peak.
+  var tail = 0; for (var t2 = n - 1; t2 >= 0; t2--) if (Math.max(Math.abs(L[t2]), Math.abs(R[t2])) > peak * 0.00316) { tail = t2 / sr; break; }
+  // Spectrum of the loudest 4096 samples: centroid, and how much energy sits above 5 kHz.
+  var N = 4096, st = Math.max(0, Math.min(n - N, bestAt + (win >> 1) - N / 2)), x = new Float64Array(N);
+  for (var m = 0; m < N; m++) x[m] = ((L[st + m] || 0) + (R[st + m] || 0)) / 2 * (0.5 - 0.5 * Math.cos(2 * Math.PI * m / (N - 1)));
+  var mag = window.__fft(x), cw = 0, ws = 0, hi = 0, tot = 0;
+  for (var q = 1; q < mag.length; q++) { var f = q * sr / N, p2 = mag[q] * mag[q]; cw += f * p2; ws += p2; tot += p2; if (f > 5000) hi += p2; }
+  var db = function (v2) { return v2 > 0 ? +(20 * Math.log10(v2)).toFixed(1) : -120; };
+  return { peakDb: db(peak), loud50msDb: db(best), clip: clip, onsetMs: +onset.toFixed(1), tailS: +tail.toFixed(2),
+    centroidHz: Math.round(cw / (ws || 1)), above5k: +(hi / (tot || 1) * 100).toFixed(1), balLR: +(db(Math.sqrt(sumL / n)) - db(Math.sqrt(sumR / n))).toFixed(1) };
+};
+window.__audioLab = async function (name, seconds, script, save) {
+  var A = window.__jr3d.audio, off = new OfflineAudioContext(2, Math.ceil(44100 * seconds), 44100);
+  var restore = A.__renderInto(off);
+  script.forEach(function (st) {
+    if (st[0] <= 0) st[1](A, off); else off.suspend(st[0]).then(function () { st[1](A, off); off.resume(); });
+  });
+  var buf = await off.startRendering(); restore();
+  var m = window.__measure(buf);
+  if (save !== false) await fetch("http://127.0.0.1:8098/?name=" + encodeURIComponent(name) + "&ext=wav", { method: "POST", body: window.__wav(buf) });
+  return m;
+};
+// The whole palette, rendered and measured. Voices the build does not have are skipped.
+window.__audioSuite = async function (prefix) {
+  var J = window.__jr3d, out = {};
+  var shots = [
+    ["shift", function (A) { A.sfxShift(); }], ["coin", function (A) { A.sfxCoin(0); }], ["combo", function (A) { A.sfxCombo(6); }],
+    ["link", function (A) { A.sfxLink(3); }], ["clutch", function (A) { A.sfxClutch(); }], ["honk_bus", function (A) { A.sfxHonk("bus"); }],
+    ["honk_sedan", function (A) { A.sfxHonk("sedan"); }], ["bump", function (A) { A.sfxBump(); }], ["crash", function (A) { A.sfxCrash(); }],
+    ["overdrive", function (A) { A.sfxRampage(); }], ["shockwave", function (A) { A.sfxShockwave(); }], ["barrel", function (A) { A.sfxBarrelDrop(); }],
+    ["nitro", function (A) { A.sfxNitro(); }], ["horn", function (A) { A.sfxHorn(); }], ["launch", function (A) { A.sfxLaunch(); }],
+    ["land", function (A) { A.sfxLand(); }], ["alert", function (A) { A.sfxAlert(); }], ["gameover", function (A) { A.sfxGameOver(); }],
+    ["whoosh_loose", function (A) { A.sfxWhoosh(0.2); }], ["whoosh_tight", function (A) { A.sfxWhoosh(0.9); }],
+    ["nearmiss_slow", function (A) { A.sfxNearMiss(); }],
+    ["smash", function (A) { if (A.sfxSmash) A.sfxSmash(); }], ["scrape", function (A) { if (A.sfxScrape) A.sfxScrape(0.8, 1); }],
+    ["passby_sedan_L", function (A) { if (A.sfxPassBy) A.sfxPassBy(-14, "sedan", 70); }], ["passby_bus_R", function (A) { if (A.sfxPassBy) A.sfxPassBy(16, "bus", 70); }],
+  ];
+  for (var i = 0; i < shots.length; i++) {
+    var s = shots[i];
+    out[s[0]] = await window.__audioLab(prefix + "_" + s[0], 1.6, [[0.05, s[1]]]);
+  }
+  // Engine through the gears: 0.15 → 1.0 of top speed over 7 s, shifting as the game does.
+  var eng = [[0, function (A) { A.startEngine(); A.setEngine(0.15); }]], lastG = 1;
+  for (var t = 0.05; t < 7; t += 0.05) (function (tt) {
+    eng.push([tt, function (A) { var sp = 0.15 + 0.85 * Math.min(1, tt / 6.5); A.setEngine(sp); var g = J.gearAt(sp).gear; if (g > lastG) { A.sfxShift(); } lastG = g; }]);
+  })(+t.toFixed(2));
+  out.engine_sweep = await window.__audioLab(prefix + "_engine_sweep", 7.2, eng);
+  out.engine_cruise = await window.__audioLab(prefix + "_engine_cruise", 2.5, [[0, function (A) { A.startEngine(); A.setEngine(0.9); }]]);
+  // Wind/road bed 0 → top speed, and the tyres through a slide.
+  var wind = [[0, function (A) { A.startWind(); A.setWind(0.1); }]];
+  for (var t2 = 0.1; t2 < 4; t2 += 0.1) (function (tt) { wind.push([tt, function (A) { A.setWind(Math.min(1, tt / 3.5)); }]); })(+t2.toFixed(2));
+  out.wind_sweep = await window.__audioLab(prefix + "_wind_sweep", 4.2, wind);
+  var skid = [[0, function (A) { A.startSkid(); A.setSkidLevel(0); }]];
+  for (var t3 = 0.05; t3 < 2; t3 += 0.05) (function (tt) { skid.push([tt, function (A) { A.setSkidLevel(Math.sin(Math.PI * tt / 2)); }]); })(+t3.toFixed(2));
+  out.skid = await window.__audioLab(prefix + "_skid", 2.2, skid);
+  // STRESS: everything a big moment stacks at once, over the running beds.
+  out.stress = await window.__audioLab(prefix + "_stress", 2.5, [
+    [0, function (A) { A.startEngine(); A.setEngine(0.92); A.startWind(); A.setWind(0.92); A.startSkid(); A.setSkidLevel(0.7); }],
+    [0.5, function (A) { A.sfxCrash(); A.sfxWhoosh(1); A.sfxLink(9); A.sfxCombo(10); A.sfxRampage(); A.sfxShockwave(); if (A.sfxSmash) A.sfxSmash(); A.sfxHorn(); }],
+  ]);
+  await fetch("http://127.0.0.1:8098/?name=" + prefix + "_metrics&ext=json", { method: "POST", body: "data:application/json;base64," + btoa(JSON.stringify(out, null, 1)) });
+  return out;
+};

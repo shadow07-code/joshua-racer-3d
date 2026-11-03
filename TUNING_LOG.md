@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-11-03 — AUDIT 1: the sound is a mix, not a pile of beeps (jr3d-v37)
+
+- **What:** `audio.js` rewritten: world + UI buses into a bus compressor and limiter; a V8 engine built from firing harmonics, half-order burble, lope, soft clip, intake noise, ignition cut + exhaust bark on upshifts and overrun crackle on lift-off; wind + a road-roar layer; tonal tyre squeal; a pass-by (air + Doppler hum, panned) for every car you overtake; shaves, honks and impacts on the side they happen; crashes layered (thump + crunch + metal + debris) with the world ducked under them; OVERDRIVE smashes finally make a sound; a short concrete reverb in tunnels; ±5% variation on every play; no square waves left.
+- **Why:** measured offline, the old mix was upside down — UI square-wave beeps 15–25 dB LOUDER than the near-miss, tyres and wind; a crash as loud as a coin; every sound mono and identical; traffic silent; smashes silent.
+- **Evidence:** short-term loudness vs the engine bed, before → after: tight shave −18 → −0.5 dB, crash −6 → +1.7 dB, coin vs crash 0.6 → 15.6 dB apart; loose-shave energy above 5 kHz 50% → 16%; stress peak −8.2 → −4.6 dBFS with no clipping (limiter). All voices start from silence (onset ≥ 0.7 ms). WAVs: `tools/debug/shots/before_*.wav` / `after_*.wav`. Harnesses unchanged.
+
 ## 2026-10-27 — RACING pass 3: you can SEE the slipstream (jr3d-v36)
 
 - **What:** while you sit in a tow the screen responds, scaled by how close to the bumper you are: the edges close in (vignette +0.32), the streaks thicken (+1.0 intensity) and rush (+0.5 speed). Visual only — the tow's heat and chain are untouched.

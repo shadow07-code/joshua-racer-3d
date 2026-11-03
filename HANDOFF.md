@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v36` — **bump on every code change** |
+| **Service worker** | `jr3d-v37` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 
@@ -334,7 +334,11 @@ fired four seconds into every run for doing nothing.
   procedural engine + effects only, behind one SOUND: ON/OFF toolbar button that
   must stay reachable from the title screen and during a race. **When testing in
   a browser, keep the sound OFF** (set `localStorage["jr3d.sfx"] = "0"` before the
-  page loads, and never call the sfx voices directly).
+  page loads, and never call the sfx voices directly). To work on the SOUND, use
+  the audio lab in `tools/debug/hook.js` (`__audioSuite(prefix)`): it renders
+  every voice into an OfflineAudioContext — which never reaches the speakers —
+  measures level, onset, spectrum and stereo, and saves WAVs to
+  `tools/debug/shots/` for a human to audition.
 - **Controls are STEER, nothing else.** The owner removed the brake and NOS on
   2026-09-25 ("let's keep it simple") and the dash on 2026-09-26. Do not add any
   button, held input or gesture back without asking — all three were tried and
@@ -389,7 +393,9 @@ src/
   gearbox.js      pure gearAt(speed01) → {gear, rev}; shared by the engine synth AND the tachometer
   juice.js        hitstop / slow-mo / camera-shake trauma model (all Comfort-Mode aware)
   input.js        keyboard + touch + on-screen steer pads (+ clearSteer)
-  audio.js        procedural Web Audio: gearbox engine + SFX + heli rotor (one channel + toggle)
+  audio.js        procedural Web Audio: world bus (V8 engine through the gearbox, wind + road roar,
+                  tyres, traffic pass-bys, layered impacts, tunnel reverb) + ui bus, compressor +
+                  limiter, one SOUND toggle. __renderInto(offlineCtx) is the silent test seam
   heat.js         THE CORE LOOP — one resource: speed + score + life + density
   stages.js       SECTORS — the named, distance-gated chapters a run moves through
   rank.js         lifetime XP → 12 ranks (persistent; deliberately not a power-up)
@@ -548,6 +554,7 @@ Everything numeric lives in **`src/config.js`**.
 | Clutch save | `HEAT.clutchAfter` / `clutchScore` | 1.5s of siren / +1,000 |
 | Traffic flinch | `FLINCH_TIGHT` / `FLINCH_VX` / `FLINCH_T` in `entities/traffic.js` | 0.35 / 24 / 0.4s |
 | Speed streaks | `STREAK` in `render3d/effects.js` | `band` (speed01 fade-in 0.5→1.02), `k` (how fast they fly), `alpha`, `gap` (empty wedge over the car). Length = travel in `shutter` s, so fast = long |
+| Sound mix | `audio.js` peaks; measured with `__audioSuite()` (tools/debug) | short-term loudness, dBFS: crash −18, tight shave −20, engine −20, loose shave −28, tyres/wind −29/−30, pass-by −32, chain note/coin −34. Impacts and the shave sit at or above the engine; UI sits under the world. Stress peak −4.6, the limiter at −3 |
 | Smoke/spark density | `render3d/particles.js` emitter rates | smoke `10 + 64×intensity`/s (intensity = scrub), sparks 90/s |
 
 ### Density dials — **run `node tools/densitytest.mjs` after touching ANY of these**
