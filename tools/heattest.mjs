@@ -10,12 +10,13 @@ import { fileURLToPath } from "node:url";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const imp = (p) => import(pathToFileURL(join(SRC, p)).href);
 
-const { PHYS, HEAT, ONCOMING, SCORE, CHAIN, SLINGSHOT, ROAD } = await imp("config.js");
+const { PHYS, HEAT, ONCOMING, SCORE, CHAIN, SLINGSHOT, ROAD, RACE } = await imp("config.js");
 const ST = await imp("stages.js");
 const RK = await imp("rank.js");
 const H = await imp("heat.js");
 const { makePlayer, updatePlayer, playerBox } = await imp("entities/player.js");
 const T = await imp("entities/traffic.js");
+const C = await imp("entities/cops.js");
 
 const DT = 1 / 60;
 const line = (s) => console.log(s);
@@ -112,9 +113,33 @@ line("\nD. SPEED FLOOR vs TRAFFIC");
 // drives down the middle of an empty lane should die.
 line("\nE. INTEGRATION — two bots, same world");
 
+// THE ROAD THE GAME SERVES. Until 2026-12-01 this loop set the density but never
+// the ROW SPACING (main.js divides it by density and breathes it with the
+// tension wave), never opened the opposing lane (WRONG WAY on) and never sent
+// the helicopter (AIR PATROL on) — so every bot drove an easier road than a
+// player does, and the easier the later the sector. It now mirrors stepRace.
+function trafficStep(sys, cops, p, h, sector, t, cbs) {
+  if (sector.oncoming && !sys.oncomingOn) T.startOncoming(sys, p.z);
+  sys.densityMul = H.heatDensity(h) * sector.density;
+  sys.setLen = sector.set ?? sys.setLen;
+  sys.heavyShare = sector.heavy ?? sys.heavyShare;
+  const wave = 1 + RACE.densityWaveAmp * Math.sin(t * (2 * Math.PI / RACE.densityWavePeriod));
+  sys.rowGapZ = (T.SPAWN_ROW_GAP / sys.densityMul) * wave;
+  T.updateTraffic(sys, DT, p.z, cbs);
+  if (sector.cops) C.updateCops(cops, DT, p.z, p.x, p.speed, {});
+}
+// A crash, billed the way main.js takeHit() bills it (a head-on hits harder).
+function crash(p, h, hit) {
+  const sev = hit && hit.oncoming ? ONCOMING.hitSeverity : 0.5;
+  p.speed = Math.max(PHYS.startSpeed * 0.5, p.speed * (1 - sev));
+  p.invuln = hit && hit.oncoming ? 1.6 : hit ? 1.4 : 1.2;
+  H.addHeat(h, -HEAT.crash);
+}
+
 function runBot(policy, seconds) {
   const sys = T.makeTrafficSystem();
   T.prepopulateTraffic(sys, 500);
+  const cops = C.makeCopsSystem();
   const p = makePlayer();
   const h = H.makeHeat();
   let score = 0, lastZ = 0, t = 0, crashes = 0, nearMisses = 0, draftTime = 0, maxHeat = 0;
@@ -122,7 +147,7 @@ function runBot(policy, seconds) {
   const chainMul = () => 1 + Math.min(chain, CHAIN.cap) * CHAIN.step;
   const link = () => { chain++; chainBest = Math.max(chainBest, chain); chainTimer = CHAIN.window; };
   let slings = 0, draftCar = null, draftHeldFor = 0, draftSince = 1e9;
-  let overdrives = 0, odTime = 0, smashes = 0, clutches = 0;
+  let overdrives = 0, odTime = 0, smashes = 0, clutches = 0, barrels = 0;
   while (t < seconds && !h.dead) {
     const flameBefore = h.flameout;
     const steer = policy(sys, p, h);
@@ -130,8 +155,7 @@ function runBot(policy, seconds) {
     updatePlayer(p, DT, { steer }, {});
     const sector = ST.sectorAt(ST.sectorIndexAt(p.z));
     sectorBest = Math.max(sectorBest, sector.index);
-    sys.densityMul = H.heatDensity(h) * sector.density;
-    T.updateTraffic(sys, DT, p.z, {
+    trafficStep(sys, cops, p, h, sector, t, {
       playerX: p.x, playerY: p.y,
       onPassed: () => {},
       onNearMiss: (tight, c) => {
@@ -170,10 +194,13 @@ function runBot(policy, seconds) {
       if (hit) {
         T.smashCar(hit, p.x);
         crashes++;
-        p.speed = Math.max(PHYS.startSpeed * 0.5, p.speed * 0.5);
-        p.invuln = 1.4;
-        H.addHeat(h, -HEAT.crash);
+        crash(p, h, hit);
         chain = 0; chainTimer = 0;
+      }
+      // The helicopter's flaming barrels (AIR PATROL on).
+      if (p.invuln <= 0 && !p.airborne) {
+        const bar = C.checkBarrelHit(cops, playerBox(p));
+        if (bar) { bar.hit = true; crashes++; barrels++; crash(p, h, null); chain = 0; chainTimer = 0; }
       }
     }
     if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - DT);
@@ -187,7 +214,7 @@ function runBot(policy, seconds) {
     t += DT;
   }
   return { t, h, score, crashes, nearMisses, draftTime, maxHeat, chainBest, sectorBest,
-           dist: p.z, slings, overdrives, odTime, smashes, clutches };
+           dist: p.z, slings, overdrives, odTime, smashes, clutches, barrels };
 }
 
 // The coward: holds the middle lane, never goes near anything.

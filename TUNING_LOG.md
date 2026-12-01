@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-12-01 — AUDIT 7: the balance harness drives the road the game serves (tools only)
+
+- **What:** `heattest.mjs` runBot (and `trafficaudit.mjs`) now mirror `main.js` stepRace: row spacing = `SPAWN_ROW_GAP / density × tension wave`, the opposing lane opens at WRONG WAY, the helicopter's barrels arrive at AIR PATROL, and head-on crashes are billed like `takeHit` bills them.
+- **Why:** the harness set the density but never the row SPACING (so every bot drove rows 125 units apart, where the game closes them to ~76), and never opened the opposing lane or sent the helicopter — every balance number from sector 4 on was measured on an easier road than a player gets.
+- **Evidence (same code, old harness → faithful harness, 7 worlds):** NOVICE lives 30 → 42 s and reaches sector 3 (denser rows = more fuel for a cold player — the game is kinder to beginners than claimed); EXPERT crashes 25 → 33 and tops out at sector 4, not 5; RACER/EXPERT deaths 2 → 1 of 7; Q still ✔ (NOVICE 7/7 to RUSH HOUR). 21-world baseline: NOVICE dies 21/21 at 40 s (all reach RUSH HOUR), RACER 2/21, EXPERT 2/21.
+
 ## 2026-12-01 — AUDIT 6: a traffic car is 7 draw calls, not 17 (jr3d-v42)
 
 - **What:** each vehicle type's parts are merged into one geometry per material (paint, glass, trim, tyres, rims, tail lamps, head lamps, taxi sign) and that shape is built once and shared by every car of the type (`vehicles.js` `vehicleShape` / `mergeParts`). Turn signals stay separate (each side blinks on its own); the oncoming headlight beams are only drawn once night brings them up.

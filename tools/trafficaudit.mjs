@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const imp = (p) => import(pathToFileURL(join(SRC, p)).href);
 
-const { PHYS, ROAD, HEAT, CAMERA, FOG, TRAFFIC_FADE } = await imp("config.js");
+const { PHYS, ROAD, HEAT, CAMERA, FOG, TRAFFIC_FADE, RACE } = await imp("config.js");
 const ST = await imp("stages.js");
 const H = await imp("heat.js");
 const { makePlayer, updatePlayer, playerBox } = await imp("entities/player.js");
@@ -84,7 +84,12 @@ function audit(policy, seconds) {
     p.throttle01 = H.heatSpeed01(h);
     updatePlayer(p, DT, { steer: policy(sys, p) }, {});
     const sector = ST.sectorAt(ST.sectorIndexAt(p.z));
+    // Mirrors main.js stepRace (see heattest trafficStep).
+    if (sector.oncoming && !sys.oncomingOn) T.startOncoming(sys, p.z);
     sys.densityMul = H.heatDensity(h) * sector.density;
+    sys.setLen = sector.set ?? sys.setLen;
+    sys.heavyShare = sector.heavy ?? sys.heavyShare;
+    sys.rowGapZ = (T.SPAWN_ROW_GAP / sys.densityMul) * (1 + RACE.densityWaveAmp * Math.sin(t * (2 * Math.PI / RACE.densityWavePeriod)));
     T.updateTraffic(sys, DT, p.z, { playerX: p.x, playerY: p.y, onPassed: () => {},
       onNearMiss: (tight) => { if (!h.overdrive) H.addHeat(h, HEAT.nearMiss + HEAT.nearMissTight * tight); } });
     const d = T.draftTarget(sys, p.x, p.z, p.y);
