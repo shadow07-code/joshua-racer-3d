@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-12-01 — AUDIT 6: a traffic car is 7 draw calls, not 17 (jr3d-v42)
+
+- **What:** each vehicle type's parts are merged into one geometry per material (paint, glass, trim, tyres, rims, tail lamps, head lamps, taxi sign) and that shape is built once and shared by every car of the type (`vehicles.js` `vehicleShape` / `mergeParts`). Turn signals stay separate (each side blinks on its own); the oncoming headlight beams are only drawn once night brings them up.
+- **Why:** a car was 17–20 separate meshes; on a phone, draw calls are the frame-time cost that scales with traffic.
+- **Evidence:** same seeded run, traffic-only cost per frame (render with vs without the cars, all passes): 64–107 → 28–45 draw calls for 4–7 cars (~15 → ~7 per car); meshes per car 17.2 → 7.2. A fixed line-up of every vehicle type renders the same (0.35% of pixels differ, all in the random speed streaks). Harnesses identical (render-only).
+
 ## 2026-11-03 — AUDIT 5: the camera shakes for impacts; the gearbox holds a gear (jr3d-v41)
 
 - **What:** `juice.addShake` removed from every non-physical event — upshifts, near misses, chain and speed milestones, drift banks, heat tiers, nitro grabs, clutch saves, sector klaxons. Kept for crashes, smashes, the barrier, landings, ramp take-offs and a head-on's air buffet; OVERDRIVE in/out reduced (0.5 → 0.3, 0.35 → 0.2). Gearbox: `shiftAt()` with hysteresis (upshift at the line, drop a gear only 35% of the band below it) now drives the engine, the HUD and the shift bark.

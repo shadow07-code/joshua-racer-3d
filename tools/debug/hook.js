@@ -208,3 +208,46 @@ window.__audioSuite = async function (prefix) {
   await fetch("http://127.0.0.1:8098/?name=" + prefix + "_metrics&ext=json", { method: "POST", body: "data:application/json;base64," + btoa(JSON.stringify(out, null, 1)) });
   return out;
 };
+// Scene cost of ONE frame: draw calls and triangles across every pass (bloom
+// included), plus what the traffic contributes (meshes drawn for vehicles).
+window.__cost = function () {
+  var J = window.__jr3d, info = J.renderer.info, was = info.autoReset;
+  info.autoReset = false; info.reset(); __step(1);
+  var r = { calls: info.render.calls, tris: info.render.triangles, programs: info.programs.length };
+  info.autoReset = was;
+  var cars = 0, carMeshes = 0;
+  J.scene.traverse(function (o) { if (o.userData && o.userData.tailMat && o.visible) { cars++; o.traverse(function (m) { if (m.isMesh && m.visible) carMeshes++; }); } });
+  r.cars = cars; r.carMeshes = carMeshes; r.perCar = cars ? +(carMeshes / cars).toFixed(1) : 0;
+  return r;
+};
+// What the TRAFFIC costs in this exact frame: render once with the vehicles, once
+// without, and diff the draw calls / triangles (all passes, bloom included).
+window.__trafficCost = function () {
+  var J = window.__jr3d, info = J.renderer.info, was = info.autoReset, groups = [];
+  J.scene.traverse(function (o) { if (o.userData && o.userData.tailMat && o.visible) groups.push(o); });
+  info.autoReset = false;
+  info.reset(); J.fx.render(); var a = { calls: info.render.calls, tris: info.render.triangles };
+  groups.forEach(function (g) { g.visible = false; });
+  info.reset(); J.fx.render(); var b = { calls: info.render.calls, tris: info.render.triangles };
+  groups.forEach(function (g) { g.visible = true; });
+  info.autoReset = was;
+  return { cars: groups.length, frameCalls: a.calls, trafficCalls: a.calls - b.calls, trafficTris: a.tris - b.tris };
+};
+// A line-up: one of every vehicle type placed at fixed spots ahead (same every
+// time, so two builds can be compared frame for frame), then one frame saved.
+window.__lineup = async function (name) {
+  var J = window.__jr3d, T = J.traffic;
+  J.traffic.nextRowZ = J.player.z + 60;
+  for (var i = 0; i < 400 && T.list.length < 1; i++) { J.setHeat(0.5); __step(1); }
+  var tpl = T.list[0];
+  window.__settle(0.5, 60);
+  J.clearTraffic();
+  var picks = [[0, -30, 40], [5, 0, 36], [6, 30, 48], [9, -22, 70], [12, 12, 85], [2, 34, 95]];
+  var skins = window.__jr3d.trafficTypes;
+  picks.forEach(function (p) {
+    var c = Object.assign({}, tpl, { skin: skins[p[0]], x: p[1], z: J.player.z + p[2], passed: false, nearMissed: false, smashed: false, flinchT: 0, evadeTo: null, driftVx: 0, lcDur: 0, signalT: 0, pendingDriftVx: 0 });
+    c.speed = J.player.speed; c.cruise = c.speed; T.list.push(c);
+  });
+  for (var k = 0; k < 2; k++) { J.setHeat(0.5); J.player.x = 0; J.player.vx = 0; T.nextRowZ = J.player.z + 1e6; T.list.forEach(function (c) { c.speed = J.player.speed; }); __step(1); }
+  return window.__shot(name);
+};

@@ -40,7 +40,7 @@ balance spreadsheet, and all of them are the first thing a player's gut notices.
 | 10 | Row cadence is a metronome | Medium | row gap jitter ±3 of 88-125 units — one row every 1.1-1.4 s like clockwork | Recommended (§3) |
 | 11 | Traffic is slow enough to read as a jam | Low | civilians 31-65 km/h-equivalent against your 120-200 | Recommended (§3) |
 | 12 | There is nobody to race | Design | no rival exists; "racing" is solo survival | Your call (§7) |
-| 13 | Vehicles cost ~18 draw calls each | Medium (phones) | 17-20 meshes, 8-9 materials per car | Recommended (§6) |
+| 13 | Vehicles cost ~18 draw calls each | Medium (phones) | 17-20 meshes, 8-9 materials per car | **Fixed** (AUDIT 6 in TUNING_LOG) — ~7 per car |
 | 14 | Online leaderboard down | High (product) | `/api/leaderboard` → 502 | Owner action (§7) |
 
 ---

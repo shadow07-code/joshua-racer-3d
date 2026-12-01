@@ -24,8 +24,9 @@ import { CAMERA as __CAM, ROAD as __ROAD } from "./config.js";
 import { params as __cp } from "./comfort.js";
 import * as __audio from "./audio.js";
 import { gearAt as __gearAt } from "./gearbox.js";
+import { TRAFFIC_TYPES as __TT } from "./entities/traffic.js";
 window.__jr3d = {
-  CAMERA: __CAM, ROAD: __ROAD, THREE, cp: __cp, audio: __audio, gearAt: __gearAt,
+  CAMERA: __CAM, ROAD: __ROAD, THREE, cp: __cp, audio: __audio, gearAt: __gearAt, trafficTypes: __TT,
   player, traffic, heat, car, chase, camera, road, particles, juice, pose, STEER, PHYS, scene, renderer, fx, effects, trafficView,
   get state() { return state; }, get chain() { return chain; },
   clearTraffic(ahead = 1e6) { traffic.list.length = 0; traffic.coins.length = 0; traffic.nitros.length = 0; traffic.ramps.length = 0; traffic.nextRowZ = player.z + ahead; },
