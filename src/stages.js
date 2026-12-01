@@ -18,6 +18,9 @@
 //   oncoming  is the opposing carriageway live
 //   cops      is the police helicopter allowed to sortie
 //   density   multiplier applied ON TOP of the heat-driven density
+//   set       rows per SET before a breather (traffic.js RHYTHM) — longer later:
+//             the road presses for longer, then lets go for longer
+//   heavy     share of the traffic that is trucks and buses — the road's weight
 //   floor     heat cannot drain below this — COAST RUN only, see below
 // DENSITY IS A GARNISH HERE, NOT THE ESCALATION. It multiplies on top of the
 // heat-driven figure, so the two compound — and a sector table that ran to 1.70
@@ -35,14 +38,14 @@
 // has been shaving cars (and hearing them pay) for fifteen seconds before the
 // clock can bite. A player who is already taking risks never touches the floor.
 const SECTORS = [
-  { z: 0,     name: "COAST RUN",  sub: "warm up",              night: 0.00, oncoming: false, cops: false, density: 1.00, floor: 0.22 },
-  { z: 1200,  name: "RUSH HOUR",  sub: "the road fills up",    night: 0.10, oncoming: false, cops: false, density: 1.05 },
-  { z: 3000,  name: "NIGHTFALL",  sub: "lights on",            night: 0.55, oncoming: false, cops: false, density: 1.09 },
-  { z: 5200,  name: "WRONG WAY",  sub: "left lane goes two-way", night: 0.75, oncoming: true, cops: false, density: 1.12 },
-  { z: 7800,  name: "AIR PATROL", sub: "you have been noticed", night: 0.90, oncoming: true, cops: true,  density: 1.16 },
-  { z: 10800, name: "GRIDLOCK",   sub: "no room left",         night: 1.00, oncoming: true, cops: true,  density: 1.20 },
-  { z: 14500, name: "BLACKOUT",   sub: "run on instinct",      night: 1.00, oncoming: true, cops: true,  density: 1.24 },
-  { z: 19000, name: "RED LINE",   sub: "everything, at once",  night: 1.00, oncoming: true, cops: true,  density: 1.28 },
+  { z: 0,     name: "COAST RUN",  sub: "warm up",              night: 0.00, oncoming: false, cops: false, density: 1.00, set: 3, heavy: 0.36, floor: 0.22 },
+  { z: 1200,  name: "RUSH HOUR",  sub: "the road fills up",    night: 0.10, oncoming: false, cops: false, density: 1.05, set: 3, heavy: 0.36 },
+  { z: 3000,  name: "NIGHTFALL",  sub: "lights on",            night: 0.55, oncoming: false, cops: false, density: 1.09, set: 4, heavy: 0.38 },
+  { z: 5200,  name: "WRONG WAY",  sub: "left lane goes two-way", night: 0.75, oncoming: true, cops: false, density: 1.12, set: 4, heavy: 0.40 },
+  { z: 7800,  name: "AIR PATROL", sub: "you have been noticed", night: 0.90, oncoming: true, cops: true,  density: 1.16, set: 5, heavy: 0.42 },
+  { z: 10800, name: "GRIDLOCK",   sub: "no room left",         night: 1.00, oncoming: true, cops: true,  density: 1.20, set: 5, heavy: 0.46 },
+  { z: 14500, name: "BLACKOUT",   sub: "run on instinct",      night: 1.00, oncoming: true, cops: true,  density: 1.24, set: 6, heavy: 0.48 },
+  { z: 19000, name: "RED LINE",   sub: "everything, at once",  night: 1.00, oncoming: true, cops: true,  density: 1.28, set: 6, heavy: 0.50 },
 ];
 
 // Past the authored table the game keeps escalating on its own, so there is
@@ -78,6 +81,7 @@ export function sectorAt(index) {
     oncoming: true,
     cops: true,
     density: Math.min(ENDLESS_DENSITY_MAX, last.density + over * ENDLESS_DENSITY_STEP),
+    set: last.set, heavy: last.heavy,
     floor: 0,
     endless: true,
     z: last.z + over * ENDLESS_EVERY,

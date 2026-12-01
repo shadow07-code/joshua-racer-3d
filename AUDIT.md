@@ -36,8 +36,9 @@ balance spreadsheet, and all of them are the first thing a player's gut notices.
 | 6 | Camera shake on non-events drowns real impacts | Medium | ~57 non-impact shakes/min (shaves, upshifts, tiers…) | **Fixed** `2feb92c` |
 | 7 | Gearbox hunts at band edges | Low | 1.8 A→B→A shifts/min (crash recoveries excluded) | **Fixed** `2feb92c` |
 | 8 | 70-75 car models built + disposed per minute | Medium (phones) | GC + buffer uploads mid-race | **Fixed** `b4a66f7` (pool) |
-| 9 | Escalation is invisible: late sectors look EMPTIER | Medium | cars in view 9.3 cold-opening → 6.0 hot-late; 2.0 cars/row in GRIDLOCK vs 2.4 in COAST RUN | Recommended (§3) |
-| 10 | Row cadence is a metronome | Medium | row gap jitter ±3 of 88-125 units — one row every 1.1-1.4 s like clockwork | Recommended (§3) |
+| 9 | Escalation is invisible: late sectors look EMPTIER | Medium | cars in view 9.3 cold-opening → 6.0 hot-late; 2.0 cars/row in GRIDLOCK vs 2.4 in COAST RUN | **Partly fixed** (AUDIT 8): later sectors are heavier (trucks + buses 36% → 50%) and press in longer sets; still ~6 cars in view |
+| 10 | Row cadence is a metronome | ~~Medium~~ **Overstated** | spawn spacing is ±3 units, but measured at the PLAYER, rows already arrive with a 59-80% spread (crashes, heat-driven speed, mixed civilian speeds) | **Corrected** — rhythm added anyway for the fairness gain below (AUDIT 8) |
+| 15 | Two-lane gap jumps could land on any row | Medium | worst two-lane thread ratio 1.67 — the hardest rows were close to unavoidable | **Fixed** (AUDIT 8): only after a breather, worst 2.31 |
 | 11 | Traffic is slow enough to read as a jam | Low | civilians 31-65 km/h-equivalent against your 120-200 | Recommended (§3) |
 | 12 | There is nobody to race | Design | no rival exists; "racing" is solo survival | Your call (§7) |
 | 13 | Vehicles cost ~18 draw calls each | Medium (phones) | 17-20 meshes, 8-9 materials per car | **Fixed** (AUDIT 6 in TUNING_LOG) — ~7 per car |
@@ -100,13 +101,32 @@ number in `audio.js`.
 ## 3. Traffic intensity & difficulty
 
 `node tools/densitytest.mjs`: thread ratio (time between rows ÷ time to change a
-lane) is **2.79 at worst** (RED LINE, full heat) — "demanding but fair". The
+lane) was **2.79 at worst** (RED LINE, full heat) — "demanding but fair". The
 density work holds up; this is not a "too much traffic" game any more.
 
-What a senior designer would still change — **not done, because each one moves
-the balance and needs the owner's hands on it first:**
+**Update 2026-12-01 (AUDIT 7-8 in TUNING_LOG).** First, the balance harness was
+found to drive an easier road than the game (no row-spacing scaling, no opposing
+lane, no helicopter) and now mirrors `main.js`. Then, measured on that road over
+189 seeded worlds:
 
-- **Make escalation visible (#9).** Late sectors are harder because rows come
+- **Sets and breathers.** Rows come in sets slightly tighter than the base
+  spacing, then a breather, mean spacing unchanged; sets lengthen in later
+  sectors (3 → 6 rows). The swing scales with HEAT — the first version swung for
+  everyone and doubled the competent bots' heat deaths, because a breather is a
+  stretch with nothing to shave and a player near empty flames out in it. Worst
+  thread ratio 2.79 → 2.43 (in-set, full heat; the floor is 2.2).
+- **Two-lane jumps only after a breather (#15).** The gap lane's ±2 jump, ~5% of
+  rows, could land anywhere: worst two-lane ratio 1.67. Now 2.31.
+- **Heavier later sectors (#9).** Trucks and buses 36% of traffic in the opening
+  → 50% at RED LINE. The first version also LIGHTENED the opening (25%) and
+  starved the first-run bot of fuel; the mix now only ever gets heavier.
+- **Result:** RACER deaths 22 → 24 /189 (same), EXPERT 52 → 41 /189 and +10%
+  score, NOVICE unchanged (37 s, 189/189 reach RUSH HOUR).
+
+Still open — **not done, because each one moves the balance and needs the
+owner's hands on it first:**
+
+- **Make escalation visible (#9, rest).** Late sectors are harder because rows come
   faster (a row every 1.11 s at RED LINE vs 1.43 s at COAST RUN), but they look
   *emptier*: 6.0 cars in view hot-and-late vs 9.3 cold-opening, and 2.0 cars per
   row in GRIDLOCK vs 2.4 in COAST RUN (with the opposing lane live, "always leave
@@ -114,10 +134,6 @@ the balance and needs the owner's hands on it first:**
   Cheapest route that keeps every row threadable: **platoons** — a second car
   25-35 units behind an existing one in the *same* lane (no new lane blocked),
   and busier opposing traffic. Measure with densitytest + heattest Q.
-- **Break the metronome (#10).** Row gaps vary ±3 units around 88-125: one row
-  every 1.1-1.4 s like clockwork. Real traffic comes in clumps and gaps. Let the
-  gap breathe (e.g. 0.7×-1.4×, bunched into short busy stretches and short
-  breathers) with the *minimum* gap held where the thread ratio needs it.
 - **Faster civilians (#11).** At 31-65 km/h-equivalent the traffic reads as a
   jam. Raising it shortens every tow and lengthens every read — it touches the
   slipstream bound (heattest B) and the thread ratio, so it is a balance pass.

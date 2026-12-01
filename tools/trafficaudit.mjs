@@ -76,7 +76,7 @@ function novice(sys, p) {
 function audit(policy, seconds) {
   const sys = T.makeTrafficSystem(); T.prepopulateTraffic(sys, 500);
   const p = makePlayer(); const h = H.makeHeat();
-  const seen = new Set(), born = [], rows = new Map(), rowSpread = [];
+  const seen = new Set(), born = [], rows = new Map(), rowSpread = [], arrivals = [];
   let t = 0, carT = 0, straddleT = 0, crabT = 0, crabYaw = 0;
   let ghostFrames = 0, ghostEps = 0, inGhost = false, ghostDepth = [], depthNow = 0, crashes = 0, residualFrames = 0;
   for (const c of sys.list) seen.add(c);
@@ -88,6 +88,7 @@ function audit(policy, seconds) {
     if (sector.oncoming && !sys.oncomingOn) T.startOncoming(sys, p.z);
     sys.densityMul = H.heatDensity(h) * sector.density;
     sys.setLen = sector.set ?? sys.setLen;
+    sys.rhythm = h.v;
     sys.heavyShare = sector.heavy ?? sys.heavyShare;
     sys.rowGapZ = (T.SPAWN_ROW_GAP / sys.densityMul) * (1 + RACE.densityWaveAmp * Math.sin(t * (2 * Math.PI / RACE.densityWavePeriod)));
     T.updateTraffic(sys, DT, p.z, { playerX: p.x, playerY: p.y, onPassed: () => {},
@@ -102,8 +103,12 @@ function audit(policy, seconds) {
       seen.add(c);
       if (c.oncoming) continue;
       born.push(c.z - p.z);
-      if (!batch) { batch = { cars: [], done: false }; rows.set(t, batch); }
+      if (!batch) { batch = { cars: [], done: false, arrived: false }; rows.set(t, batch); }
       batch.cars.push(c);
+    }
+    // RHYTHM: when each row reaches the player (its first car passed).
+    for (const [, r] of rows) {
+      if (!r.arrived && r.cars.some((c) => c.passed)) { r.arrived = true; arrivals.push(t); }
     }
     // A row's z-spread at the moment the player reaches it (row 60 units ahead).
     for (const [k, r] of rows) {
@@ -159,7 +164,8 @@ function audit(policy, seconds) {
   const min = t / 60;
   return { t, born, rowSpread, straddle: straddleT / carT, crab: crabT / carT,
     spawnsPerMin: born.length / min, ghostPerMin: ghostEps / min, ghostSecPerMin: ghostFrames * DT / min,
-    ghostDepth: median(ghostDepth), residualSecPerMin: residualFrames * DT / min, crashesPerMin: crashes / min };
+    ghostDepth: median(ghostDepth), residualSecPerMin: residualFrames * DT / min, crashesPerMin: crashes / min,
+    beats: arrivals.slice(1).map((a, i) => a - arrivals[i]).filter((g) => g > 0.25) };
 }
 
 // Fog: three.js FogExp2 shows an object at exp(-(density × distance)²) of full strength.
@@ -185,4 +191,11 @@ for (const [name, pol] of [["NOVICE", novice], ["EXPERT", expert]]) {
        `${median(runs.map((r) => r.ghostSecPerMin)).toFixed(2)} s/min, median depth ${median(runs.map((r) => r.ghostDepth)).toFixed(1)} u — ` +
        `left overlapping after the nudge: ${median(runs.map((r) => r.residualSecPerMin)).toFixed(2)} s/min`);
   line(`   CHURN        ${median(runs.map((r) => r.spawnsPerMin)).toFixed(0)} cars built + thrown away per minute`);
+  // RHYTHM: seconds between rows reaching you. A metronome has a tiny spread;
+  // sets + breathers show as a long tail (breathers) over a tight body (sets).
+  const beats = runs.flatMap((r) => r.beats), bm = median(beats);
+  const mean = beats.reduce((a, b) => a + b, 0) / Math.max(1, beats.length);
+  const sd = Math.sqrt(beats.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, beats.length));
+  line(`   RHYTHM       a row every ${bm.toFixed(2)} s (p10 ${pct(beats, 0.1).toFixed(2)}, p90 ${pct(beats, 0.9).toFixed(2)}), ` +
+       `spread ${(sd / mean * 100).toFixed(0)}%, breathers (≥1.35× the median) ${(beats.filter((b) => b >= 1.35 * bm).length / Math.max(1, beats.length) * 100).toFixed(0)}% of gaps`);
 }

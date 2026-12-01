@@ -122,6 +122,7 @@ function trafficStep(sys, cops, p, h, sector, t, cbs) {
   if (sector.oncoming && !sys.oncomingOn) T.startOncoming(sys, p.z);
   sys.densityMul = H.heatDensity(h) * sector.density;
   sys.setLen = sector.set ?? sys.setLen;
+  sys.rhythm = h.v;
   sys.heavyShare = sector.heavy ?? sys.heavyShare;
   const wave = 1 + RACE.densityWaveAmp * Math.sin(t * (2 * Math.PI / RACE.densityWavePeriod));
   sys.rowGapZ = (T.SPAWN_ROW_GAP / sys.densityMul) * wave;

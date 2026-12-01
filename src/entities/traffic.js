@@ -36,7 +36,23 @@ export const TRAFFIC_TYPES = [
 
 function skinHalfX(s) { return s.w / 2; }
 function skinHalfZ(s) { return s.h / 2; }
-function pickSkin() { return TRAFFIC_TYPES[(Math.random() * TRAFFIC_TYPES.length) | 0]; }
+// THE MIX. Trucks and buses are the road's weight: a sector's `heavy` share
+// (stages.js) sets how much of the traffic they are, so the opening is light,
+// quick saloons and GRIDLOCK is lorries. The old mix was uniform over the types
+// (5 of 14 heavy) everywhere.
+const isHeavy = (s) => s.shape === "truck" || s.shape === "bus";
+const HEAVY = TRAFFIC_TYPES.filter(isHeavy), LIGHT = TRAFFIC_TYPES.filter((s) => !isHeavy(s));
+const BASE_HEAVY = HEAVY.length / TRAFFIC_TYPES.length;
+function pickSkin(sys) {
+  const pool = Math.random() < (sys?.heavyShare ?? BASE_HEAVY) ? HEAVY : LIGHT;
+  return pool[(Math.random() * pool.length) | 0];
+}
+// Mean civilian pace (as a fraction of cruise) for a heavy share — the spawner
+// adds U(-0.02, +0.06) to each type's speedMul. tools/densitytest.mjs uses it.
+export function avgTrafficSpeedMul(heavyShare = BASE_HEAVY) {
+  const mean = (a) => a.reduce((s, t) => s + t.speedMul, 0) / a.length;
+  return heavyShare * mean(HEAVY) + (1 - heavyShare) * mean(LIGHT) + 0.02;
+}
 const LANE_W = (ROAD.halfWidth * 2) / LANES;
 function laneToX(laneIdx) { return -ROAD.halfWidth + LANE_W * (laneIdx + 0.5); }
 function laneOf(x) { return Math.max(0, Math.min(LANES - 1, Math.floor((x + ROAD.halfWidth) / LANE_W))); }
@@ -69,6 +85,19 @@ export function makeTrafficSystem(opts = {}) {
 // a fifth of a second, against a ~0.40s lane change. See tools/densitytest.mjs —
 // that tool exists because this was wrong for months and nothing measured it.
 export const SPAWN_ROW_GAP = 125;
+// RHYTHM. Rows used to arrive at one spacing (±3 units), a metronome. They now
+// come in SETS: `setLen` rows (stages.js — longer in later sectors) a touch
+// closer than the base spacing, then a BREATHER sized so the mean spacing is
+// exactly the base, so the traffic per minute — the fuel — is unchanged.
+// The swing SCALES WITH HEAT (`sys.rhythm`, 0..1, set from main.js): a breather
+// is a stretch with nothing to shave, and to a player near empty that is a
+// flameout, not a breath — measured, the full swing for everyone doubled the
+// competent bots' heat deaths. Cold, the road stays a steady lifeline; hot, it
+// presses and lets go. The tightest gap (full heat) is SET_TIGHT × base;
+// tools/densitytest.mjs audits it.
+export const SET_TIGHT = 0.9;
+export function setTightAt(rhythm = 1) { return 1 - (1 - SET_TIGHT) * Math.max(0, Math.min(1, rhythm)); }
+export function breatherMul(setLen, rhythm = 1) { return setLen - (setLen - 1) * setTightAt(rhythm); }
 // WHERE TRAFFIC IS BORN. ~250 units from the lens, where the dusk fog still
 // shows 56% of a car — so render3d/vehicles.js FADES each one up out of the fog
 // colour over its first TRAFFIC_FADE units instead of letting it materialise.
@@ -81,10 +110,14 @@ export const SPAWN_AHEAD = 220;
 function spawnRow(sys) {
   const r = Math.random();
   let shift;
-  if (r < 0.05) shift = Math.random() < 0.5 ? -2 : 2;
-  else if (r < 0.35) shift = -1;
-  else if (r < 0.65) shift = 0;
-  else shift = 1;
+  // The gap lane jumps TWO lanes only on the first row after a breather: the one
+  // row with the time to make two lane changes. Same ~5% of rows overall.
+  const n = sys.setLen || 4, fresh = (sys.setPos || 0) === 0 && sys.rowsSpawned >= 4;
+  if (fresh && r < Math.min(0.5, 0.05 * n)) shift = Math.random() < 0.5 ? -2 : 2;
+  else {
+    const r2 = 0.05 + Math.random() * 0.95;
+    shift = r2 < 0.35 ? -1 : r2 < 0.65 ? 0 : 1;
+  }
   let gap = sys.lastGapLane + shift;
   // The guaranteed gap can never be the opposing lane — that lane is not a way
   // through, it is the hazard, and every row must stay threadable without it.
@@ -129,7 +162,7 @@ function spawnRow(sys) {
   const lanesToFill = candidateLanes.slice(0, Math.min(carsInRow, cap));
 
   for (const lane of lanesToFill) {
-    const skin = pickSkin();
+    const skin = pickSkin(sys);
     const x = laneToX(lane);
     const jitter = (Math.random() - 0.5) * 4;
     const speed = PHYS.cruiseSpeed * (skin.speedMul + (Math.random() * 0.08 - 0.02));
@@ -170,13 +203,19 @@ function spawnRow(sys) {
     sys.lastRampZ = sys.nextRowZ;
   }
 
-  sys.nextRowZ += sys.rowGapZ + (Math.random() * 6 - 3);
+  let mul = 1;
+  if (!wide) {
+    const k = sys.setPos || 0;
+    if (k < n - 1) { mul = setTightAt(sys.rhythm ?? 1); sys.setPos = k + 1; }
+    else { mul = breatherMul(n, sys.rhythm ?? 1); sys.setPos = 0; }
+  }
+  sys.nextRowZ += sys.rowGapZ * mul + (Math.random() * 6 - 3);
   sys.rowsSpawned++;
 }
 
 // One car on the opposing carriageway: same skins, negative speed, no lane AI.
 function spawnOncoming(sys) {
-  const skin = pickSkin();
+  const skin = pickSkin(sys);
   const speed = -PHYS.cruiseSpeed * (ONCOMING.speedMul + Math.random() * 0.06);
   sys.list.push({
     skin, z: sys.nextOncomingZ, x: laneToX(ONCOMING.lane) + (Math.random() - 0.5) * 3,

@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-12-01 — AUDIT 8: traffic in sets and breathers; fairer two-lane rows; heavier later sectors (jr3d-v43)
+
+- **What:** rows now come in SETS (`stages.js` `set`: 3 rows in the opening → 6 at RED LINE) at `SET_TIGHT` 0.9× the base spacing, then a breather sized to keep the mean spacing unchanged — with the swing scaled by heat (`traffic.rhythm`), so a cold player still gets a steady stream; the gap lane's two-lane jump only comes on the first row after a breather; and the share of trucks + buses rises by sector (`heavy`, 0.36 → 0.50; the old uniform mix was 0.357).
+- **Why:** the hardest rows (two-lane jumps) could land anywhere, worst thread ratio 1.67; and the later sectors looked no heavier than the opening. (The audit's other claim — that rows arrive like a metronome — turned out overstated: measured at the player they already arrive with a 59-80% spread.)
+- **Evidence:** densitytest worst 2.79 → 2.43 (in-set, full heat; floor 2.2), two-lane rows 1.67 → 2.31. 189 seeded worlds, faithful harness: RACER deaths 22 → 24, EXPERT 52 → 41 (+10% score), NOVICE 37 s → 37 s, 189/189 reach RUSH HOUR. REJECTED on the way: the full swing for everyone (RACER deaths 4 → 9-12 of 63, EXPERT 10 → 16-18 — breathers starve a player near empty) and a lighter opening mix (starved the first-run bot).
+
 ## 2026-12-01 — AUDIT 7: the balance harness drives the road the game serves (tools only)
 
 - **What:** `heattest.mjs` runBot (and `trafficaudit.mjs`) now mirror `main.js` stepRace: row spacing = `SPAWN_ROW_GAP / density × tension wave`, the opposing lane opens at WRONG WAY, the helicopter's barrels arrive at AIR PATROL, and head-on crashes are billed like `takeHit` bills them.

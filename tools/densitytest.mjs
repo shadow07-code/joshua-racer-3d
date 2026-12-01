@@ -38,13 +38,14 @@ const LANE_W = (ROAD.halfWidth * 2) / ROAD.laneCount;
 // How long does one lane change actually take at a given speed? Measured, not
 // assumed: steering authority is speed-scaled and the mass lags the wheels, so
 // the answer is not lane width over steer speed.
-function laneChangeSeconds(throttle01) {
+function laneChangeSeconds(throttle01, lanes = 1) {
   const p = makePlayer();
   p.throttle01 = throttle01;
+  p.x = -LANE_W * lanes / 2;                                               // room for the move
   for (let i = 0; i < 240; i++) updatePlayer(p, DT, { steer: 0 }, {});   // settle at speed
   const x0 = p.x;
   let t = 0;
-  while (t < 3 && Math.abs(p.x - x0) < LANE_W) { updatePlayer(p, DT, { steer: 1 }, {}); t += DT; }
+  while (t < 3 && Math.abs(p.x - x0) < LANE_W * lanes) { updatePlayer(p, DT, { steer: 1 }, {}); t += DT; }
   return t;
 }
 
@@ -62,8 +63,11 @@ line("\n══ ROAD DENSITY AUDIT ══");
 line("\nA. THREAD RATIO — time between rows vs time to change one lane");
 line("   heat  sector                 gap(u)  cars/row  ahead  row(s)  lane(s)  RATIO");
 
-const AVG_TRAFFIC = PHYS.cruiseSpeed * 0.27;        // the pace of the pack
-const rows = [];
+// RHYTHM (traffic.js): rows come in SETS at SET_TIGHT × the base spacing, then a
+// breather. The tightest gap a player meets is the in-set gap at the SURGE of the
+// tension wave, so that is the one audited — and the two-lane jumps, which only
+// come on the first row after a breather, are audited against the breather.
+const rows = [], rows2 = [];
 for (const heat of [0.0, 0.35, 0.7, 1.0]) {
   for (const si of [1, 3, 6, 8]) {
     const sector = ST.sectorAt(si);
@@ -72,10 +76,13 @@ for (const heat of [0.0, 0.35, 0.7, 1.0]) {
     // The tension wave makes the road breathe; the SURGE half is what has to be
     // survivable, so that is what gets audited.
     const surge = 1 - RACE.densityWaveAmp;
-    const gap = (T.SPAWN_ROW_GAP / dm) * surge;
+    const gap = (T.SPAWN_ROW_GAP / dm) * surge * T.setTightAt(heat);   // the swing scales with heat
     const thr = H.heatSpeed01(h);
     const speed = PHYS.maxSpeed * thr;
+    const AVG_TRAFFIC = PHYS.cruiseSpeed * T.avgTrafficSpeedMul(sector.heavy);   // this sector's pack
     const closing = Math.max(1, speed - AVG_TRAFFIC);
+    const gap2 = (T.SPAWN_ROW_GAP / dm) * surge * T.breatherMul(sector.set, heat);
+    rows2.push({ heat, si, ratio: (gap2 / closing) / laneChangeSeconds(thr, 2) });
     const rowS = gap / closing;
     const laneS = laneChangeSeconds(thr);
     const ratio = rowS / laneS;
@@ -92,6 +99,11 @@ for (const heat of [0.0, 0.35, 0.7, 1.0]) {
 const worst = rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
 line(`\n   WORST CASE: ratio ${worst.ratio.toFixed(2)} at ${(worst.heat * 100).toFixed(0)}% heat, sector ${worst.si} ` +
      (worst.ratio < 1.5 ? "  ← the game is unplayable here" : worst.ratio < 2.2 ? "  ← tight" : "  ✔"));
+// A two-lane jump has to fit TWO lane changes into the breather before it. Until
+// 2026-12-01 they could land on any row, where the worst case was ~1.4.
+const worst2 = rows2.reduce((a, b) => (b.ratio < a.ratio ? b : a));
+line(`   TWO-LANE ROWS (after a breather): worst ratio ${worst2.ratio.toFixed(2)} at ${(worst2.heat * 100).toFixed(0)}% heat, sector ${worst2.si} ` +
+     (worst2.ratio < 1.5 ? "  ← a near-certain crash" : "  ✔"));
 
 // ── B. The same thing, but observed rather than derived ──────────────────────
 line("\nB. OBSERVED — what the spawner really puts on the road");
@@ -103,6 +115,7 @@ for (const [label, heat, si] of [["cold, opening", 0.0, 1], ["mid, mid-run", 0.5
   const sys = T.makeTrafficSystem();
   sys.densityMul = dm;
   sys.rowGapZ = T.SPAWN_ROW_GAP / dm;
+  sys.setLen = sector.set; sys.heavyShare = sector.heavy; sys.rhythm = heat;
   if (sector.oncoming) T.startOncoming(sys, 0);
   T.prepopulateTraffic(sys, 600);
   let z = 0, samples = 0, total = 0, maxAhead = 0, blocked = 0;

@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v42` — **bump on every code change** |
+| **Service worker** | `jr3d-v43` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 | **Audit** | `AUDIT.md` (2026-11-03) — measured findings, what was fixed, what is recommended next |
@@ -554,6 +554,8 @@ Everything numeric lives in **`src/config.js`**.
 | Hill size | `CURVE.elevAmp1/2` | 9 / 6 → road spans y 0–30 |
 | Hill length | `CURVE.elevFreq1/2` | ~1100 / ~2600-unit wavelengths |
 | Contact nudge | `vehicles.js` `MAX_NUDGE_X` 4 / `MAX_NUDGE_Z` 10, player model ±4.95 × ±9.1, traffic drawn at 0.85 | render-only: a touching car is drawn pushed clear; `trafficView.onContact` (main.js) does the scrape + sparks |
+| Traffic rhythm | `stages.js` `set` (3 → 6 rows per set), `traffic.js` `SET_TIGHT` 0.9, swing × `traffic.rhythm` (= heat) | mean spacing is preserved; the breather is `set − (set−1)·tight`. Two-lane gap jumps only on the first row after a breather |
+| Traffic weight | `stages.js` `heavy` (0.36 → 0.50) | share of trucks + buses; never below the old uniform 5/14 |
 | Lens punch | `effects.punchLens(deg)` calls in `main.js` | shave +1.5…+4.5 (by tightness), OVERDRIVE +9, smash −1.5, crash −5; decays at 6/s, attacks in ~2 frames; Comfort Mode ignores it |
 | Slipstream on screen | `effects.update(dt, speed01, draftClose)` | tow closeness adds +0.32 vignette, +1.0 streak intensity, +0.5 streak speed; attack 10/s, release 5/s |
 | Near-miss time dip | `juice.slowMo(0.18, 0.55)` on shaves ≥ 0.55 tight | eased; costs the same sim time as the old 50 ms freeze |
@@ -719,6 +721,14 @@ that a ramp triggers exactly once and only in its own lane.
   only runs on the first tap. So `audio.js` reads the saved `jr3d.sfx` at module
   load; when it only read it inside `initAudio()`, the button said ON to a player
   who had switched sound off, right up until they touched the screen.
+
+- **A breather is a stretch with nothing to shave.** Variance in when traffic
+  arrives costs a player near empty more than it gives back — the first rhythm
+  pass swung for everyone and doubled the competent bots' heat deaths. The swing
+  is scaled by heat for that reason; keep it so. And judge traffic changes over
+  ~190 seeded worlds (heattest's seeds, more of them): any change to how many
+  random numbers the spawner draws reshuffles every world, and at 7 or even 21
+  worlds the death counts swing by 3-4× on noise alone.
 
 - **Never move the traffic spawn point further out to hide pop-in.** Density
   answers HEAT at the moment a row is spawned (`heatDensity`: the busier road

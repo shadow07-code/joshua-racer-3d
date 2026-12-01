@@ -196,10 +196,11 @@ function resetWorld() {
   particles.clear();
   if (skidOn) { stopSkid(); skidOn = false; }
   traffic.list.length = 0; traffic.coins.length = 0; traffic.nextRowZ = 80; traffic.lastGapLane = 2;
-  traffic.rowsSpawned = 0; traffic.passedCount = 0; traffic.rowGapZ = SPAWN_ROW_GAP;
+  traffic.rowsSpawned = 0; traffic.passedCount = 0; traffic.rowGapZ = SPAWN_ROW_GAP; traffic.setPos = 0;
   traffic.nitros.length = 0; traffic.ramps.length = 0;
   traffic.oncomingOn = false; traffic.nextOncomingZ = 0; traffic.lastRampZ = -1e9;
   traffic.densityMul = heatDensity(heat);      // seed the opening rows at the right density
+  traffic.setLen = sectorAt(1).set; traffic.heavyShare = sectorAt(1).heavy;   // ...and the opening rhythm + mix
   prepopulateTraffic(traffic, 500);
   coinsCollected = 0; nitrosGrabbed = 0; bestAir = 0;
   nightT = 0;
@@ -597,6 +598,9 @@ function stepRace(dt) {
   const wave = 1 + RACE.densityWaveAmp * Math.sin(raceTime * (2 * Math.PI / RACE.densityWavePeriod));
   traffic.rowGapZ = (SPAWN_ROW_GAP / densityMul) * wave;
   traffic.densityMul = densityMul;
+  traffic.setLen = sector.set;                    // rhythm: rows per set before a breather...
+  traffic.rhythm = heat.v;                        // ...and how hard it swings (none when cold)
+  traffic.heavyShare = sector.heavy;              // the road's weight: share of trucks + buses
 
   // Traffic sim + scoring (pass bonus ×chain; near-miss two tiers).
   updateTraffic(traffic, dt, player.z, {
