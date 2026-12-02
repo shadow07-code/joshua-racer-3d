@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-12-02 — AUDIT 9: a busier opposing lane — tried, NOT shipped
+
+- **What was tried:** a per-sector multiplier on the opposing lane's car rate (WRONG WAY 1.0 → RED LINE 1.6).
+- **Why it was dropped:** it did not show — hot, late cars in view 5.9 → 6.0 — because the stream is thin to start with. A version that shows (~6×, a car every ~70 units) turns the lane into a wall: the nitro canisters there and the head-on shaves become a different risk/reward, which the bots (they never use that lane) cannot measure. Recorded in AUDIT.md §3 as an owner call.
+- **Evidence:** late-game start at AIR PATROL, 150 s, 189 worlds: RACER deaths 56 → 56, EXPERT 32 → 39 (within noise), scores +1-2%; densitytest B as above.
+
 ## 2026-12-01 — AUDIT 8: traffic in sets and breathers; fairer two-lane rows; heavier later sectors (jr3d-v43)
 
 - **What:** rows now come in SETS (`stages.js` `set`: 3 rows in the opening → 6 at RED LINE) at `SET_TIGHT` 0.9× the base spacing, then a breather sized to keep the mean spacing unchanged — with the swing scaled by heat (`traffic.rhythm`), so a cold player still gets a steady stream; the gap lane's two-lane jump only comes on the first row after a breather; and the share of trucks + buses rises by sector (`heavy`, 0.36 → 0.50; the old uniform mix was 0.357).

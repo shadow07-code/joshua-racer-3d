@@ -130,10 +130,22 @@ owner's hands on it first:**
   faster (a row every 1.11 s at RED LINE vs 1.43 s at COAST RUN), but they look
   *emptier*: 6.0 cars in view hot-and-late vs 9.3 cold-opening, and 2.0 cars per
   row in GRIDLOCK vs 2.4 in COAST RUN (with the opposing lane live, "always leave
-  a spare" caps a row at two). A sector called GRIDLOCK should look gridlocked.
-  Cheapest route that keeps every row threadable: **platoons** — a second car
-  25-35 units behind an existing one in the *same* lane (no new lane blocked),
-  and busier opposing traffic. Measure with densitytest + heattest Q.
+  a spare" caps a row at two). A sector called GRIDLOCK should look gridlocked. Both cheap routes were
+  examined on 2026-12-02 and neither is polish:
+  - *Busier opposing lane* (tried, not shipped — TUNING_LOG AUDIT 9). Balance
+    held (late-game start, 189 worlds: RACER deaths 56 → 56, EXPERT 32 → 39 —
+    noise — both +1-2% score), but ×1.6 added 0.1 cars to the view (5.9 → 6.0):
+    the stream is thin to begin with. To SHOW, it needs ~6× — a car every ~70
+    units — and then the lane is a wall: the nitro canisters placed there (70% of
+    them) become far riskier and head-on shaves (2.2× heat) far more frequent for
+    anyone hugging lane 1. That changes what the lane is for, and the bots never
+    use it, so the harness cannot price it. An owner call.
+  - *Platoons* (a second car 25-35 units behind one in the same lane) lengthen
+    that lane's blocked stretch from ~14-22 to ~50 units. When the next row's gap
+    is that lane, the window to get into it shrinks by up to 35 of a 79-unit
+    in-set gap at RED LINE — far under the 2.2 thread-ratio floor — unless the
+    spawner keeps platoons out of every lane the next row could open. A spawner
+    rewrite, not a tweak.
 - **Faster civilians (#11).** At 31-65 km/h-equivalent the traffic reads as a
   jam. Raising it shortens every tow and lengthens every read — it touches the
   slipstream bound (heattest B) and the thread ratio, so it is a balance pass.
