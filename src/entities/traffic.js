@@ -10,7 +10,7 @@
 //   • an OPPOSING carriageway in the outermost lane (cars with negative speed),
 //   • NITRO canisters, biased into that lane once it is live,
 //   • RAMPS on the open gap lane, which launch the player (player.js owns the arc).
-import { PHYS, ROAD, RACE, SCORE, ONCOMING, NITRO, JUMP, HEAT } from "../config.js";
+import { PHYS, ROAD, RACE, SCORE, ONCOMING, NITRO, JUMP, HEAT, TRAFFIC } from "../config.js";
 
 const LANES = ROAD.laneCount;
 
@@ -84,7 +84,7 @@ export function makeTrafficSystem(opts = {}) {
 // get there. At 80 it did not: the worst case was 17 units, which at 108 u/s is
 // a fifth of a second, against a ~0.40s lane change. See tools/densitytest.mjs —
 // that tool exists because this was wrong for months and nothing measured it.
-export const SPAWN_ROW_GAP = 125;
+export const SPAWN_ROW_GAP = TRAFFIC.rowGap;
 // RHYTHM. Rows used to arrive at one spacing (±3 units), a metronome. They now
 // come in SETS: `setLen` rows (stages.js — longer in later sectors) a touch
 // closer than the base spacing, then a BREATHER sized so the mean spacing is
@@ -96,6 +96,7 @@ export const SPAWN_ROW_GAP = 125;
 // presses and lets go. The tightest gap (full heat) is SET_TIGHT × base;
 // tools/densitytest.mjs audits it.
 export const SET_TIGHT = 0.9;
+export function secondCarChance(dm = 1) { return Math.max(0, Math.min(1, TRAFFIC.secondCar + 0.5 * (dm - 1))); }
 export function setTightAt(rhythm = 1) { return 1 - (1 - SET_TIGHT) * Math.max(0, Math.min(1, rhythm)); }
 export function breatherMul(setLen, rhythm = 1) { return setLen - (setLen - 1) * setTightAt(rhythm); }
 // WHERE TRAFFIC IS BORN. ~250 units from the lens, where the dusk fog still
@@ -151,12 +152,12 @@ function spawnRow(sys) {
   // more open lane, which means a row can be read and driven rather than
   // memorised — and the guaranteed gap goes back to being the IDEAL line rather
   // than the only survivable one.
+  // LIGHTER (2026-12-07, the race): one car a row, sometimes two. It used to be
+  // two or three — a wall to thread. With five rivals on the road the race is
+  // against them; the traffic is the weave and the fuel.
   const dm = sys.densityMul || 1;
   let carsInRow = 1;
-  if (!wide) {
-    const extra = Math.max(0, dm - 1) * 1.5;
-    carsInRow = 2 + Math.floor(extra) + (Math.random() < (extra % 1) ? 1 : 0);
-  }
+  if (!wide) carsInRow = 1 + (Math.random() < secondCarChance(dm) ? 1 : 0);
   const spare = candidateLanes.length >= 3 ? 1 : 0;
   const cap = Math.max(1, candidateLanes.length - spare);
   const lanesToFill = candidateLanes.slice(0, Math.min(carsInRow, cap));

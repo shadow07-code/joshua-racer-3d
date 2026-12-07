@@ -3,7 +3,7 @@
 // plus an online LEADERBOARD reachable from the title and game-over. The 3D world
 // keeps animating as a live attract scene behind the menus.
 import * as THREE from "three";
-import { PHYS, STEER, SCORE, RACE, ONCOMING, NITRO, JUMP, NIGHT, HEAT, CHAIN, DRIFT, SLINGSHOT } from "./config.js";
+import { PHYS, STEER, SCORE, RACE, ONCOMING, NITRO, JUMP, NIGHT, HEAT, CHAIN, DRIFT, SLINGSHOT, RIVALS } from "./config.js";
 import { sectorIndexAt, sectorAt, nextSectorZ, sectorStartZ } from "./stages.js";
 import { currentRank, bankRun } from "./rank.js";
 import { tipOnce, TIPS } from "./tips.js";
@@ -20,7 +20,7 @@ import {
   sfxNitro, sfxHorn, sfxLaunch, sfxLand, sfxAlert,
   startSkid, stopSkid, setSkidLevel, sfxWhoosh, sfxPassBy, sfxSmash, sfxScrape, setTunnel, startWind, setWind, stopWind,
   sfxLink, sfxClutch, sfxHonk,
-  startHeliSound, stopHeliSound, isSfxEnabled, toggleSfx,
+  startHeliSound, stopHeliSound, isSfxEnabled, toggleSfx, sfxCountdown, sfxOvertake, sfxFinish,
 } from "./audio.js";
 import { makePlayer, updatePlayer, playerBox, applyCollisionLoss, launchPlayer, cancelDrift } from "./entities/player.js";
 import {
@@ -28,6 +28,8 @@ import {
   checkNitroGrab, checkRampHit, startOncoming, smashCar, draftTarget, SPAWN_ROW_GAP,
 } from "./entities/traffic.js";
 import { makeTrafficView } from "./render3d/vehicles.js";
+import { makeRivals, resetRivals, updateRivals, rivalDraft, rivalPasses, resolveContacts, standings, placeOf } from "./entities/rivals.js";
+import { makeRivalsView } from "./render3d/rivals3d.js";
 import { makeCoinsView } from "./render3d/coins.js";
 import { makeNitroView } from "./render3d/nitro.js";
 import { makeRampsView } from "./render3d/ramps.js";
@@ -90,6 +92,10 @@ const coinsView = makeCoinsView(scene, road);
 const nitroView = makeNitroView(scene, road);
 const rampsView = makeRampsView(scene, road);
 
+// THE FIELD — five rivals (entities/rivals.js) and their cars (render3d/rivals3d.js).
+const rivals = makeRivals();
+const rivalsView = makeRivalsView(scene, road, rivals);
+
 // Threats + escalation (Phase 5): police helicopter + density scaling.
 let cops = makeCopsSystem();
 const copsView = makeCopsView(scene, road);
@@ -133,6 +139,12 @@ let raceTime = 0, topSpeedKmh = 0, coinsCollected = 0, nitrosGrabbed = 0, bestAi
 let nightT = 0;
 let rampageMsg = "", rampageMsgTimer = 0;
 let heliSoundOn = false;
+
+// THE RACE — the lights, your place, the line.
+let countdown = 0;               // seconds of 3-2-1 left (> 0 = still on the grid)
+let place = RIVALS.cars.length + 1, overtakes = 0, finishPlace = 0, postFinish = -1;
+const _passes = [], _contacts = [];
+const ordinal = (n) => n + (n === 1 ? "ST" : n === 2 ? "ND" : n === 3 ? "RD" : "TH");
 
 // Juice: milestone callouts + camera shake. No 120: that is the cold speed
 // floor, so it fired four seconds into every run for doing nothing at all — a
@@ -179,7 +191,8 @@ function ensureAudio() { initAudio(); resumeAudio(); }
 // Reset the whole world for a fresh run (also used to populate the attract scene).
 function resetWorld() {
   road.reset();            // rebuild the centerline from z=0, or the world loads skewed
-  player.z = 0; player.x = 0; player.speed = PHYS.startSpeed;
+  player.z = RIVALS.playerGrid[1]; player.x = RIVALS.playerGrid[0]; player.speed = PHYS.startSpeed;
+  player.finished = false; player.finishT = 0;
   player.raceTime = 0; player.steerSmooth = 0; player.steerVis = 0; player.steerLock = 0;
   player.vx = 0; player.slip = 0; player.accel01 = 0; player.lastSpeed = null; lastGear = 1; shifter.gear = 1;
   player.y = 0; player.vy = 0; player.airT = 0; player.airborne = false;
@@ -195,7 +208,7 @@ function resetWorld() {
   coinStep = 0; lastCoinT = -1e9; lastHonkT = -1e9;
   particles.clear();
   if (skidOn) { stopSkid(); skidOn = false; }
-  traffic.list.length = 0; traffic.coins.length = 0; traffic.nextRowZ = 80; traffic.lastGapLane = 2;
+  traffic.list.length = 0; traffic.coins.length = 0; traffic.nextRowZ = RIVALS.firstRowZ; traffic.lastGapLane = 2;
   traffic.rowsSpawned = 0; traffic.passedCount = 0; traffic.rowGapZ = SPAWN_ROW_GAP; traffic.setPos = 0;
   traffic.nitros.length = 0; traffic.ramps.length = 0;
   traffic.oncomingOn = false; traffic.nextOncomingZ = 0; traffic.lastRampZ = -1e9;
@@ -212,6 +225,8 @@ function resetWorld() {
   rampageMsg = ""; rampageMsgTimer = 0;
   densityMul = 1;
   attractT = 0;
+  resetRivals(rivals);
+  place = RIVALS.cars.length + 1; overtakes = 0; finishPlace = 0; postFinish = -1; countdown = 0;
   applyNight(0);
   speedMsIdx = 0; chainMsHit.clear();
   clearSteer();            // drop any latched steer so a new run starts straight
@@ -238,7 +253,9 @@ function goTitle() {
 function beginRace() {
   resetWorld();
   setState(STATE.RACE);
-  hud.sector(sector);
+  // The grid: you at the back, five rivals ahead, the lights counting down.
+  countdown = RIVALS.countdown;
+  hud.countdown(String(RIVALS.countdown)); sfxCountdown(RIVALS.countdown);
   setEngineRampage(false); startEngine();        // safe no-op if audio isn't booted
   startWind(); windOn = true;                    // the broadband rush that reads as speed
 }
@@ -340,6 +357,9 @@ function endRun() {
     sector: sectorBest, sectorName: sectorAt(sectorBest).name,
     chainBest, dist: player.z, rank: banked.rank, rankedUp: banked.rankedUp,
     driftTime, bestDrift, slingshots,
+    // The race: where you finished, in what time, and the whole field.
+    place: finishPlace || placeOf(rivals, player), raceTime: player.finishT || raceTime, overtakes,
+    standings: standings(rivals, player, raceTime, RIVALS.length),
   };
   hud.showGameOver(run);
   setState(STATE.GAMEOVER);
@@ -541,13 +561,126 @@ function stepAttract(dt) {
   player.slip = player.steerVis * 0.25;
   updatePose(pose, player, dt);
   updateTraffic(traffic, dt, player.z, { playerX: player.x, onPassed: () => {}, onNearMiss: () => {} });
+  updateRivals(rivals, dt, { traffic, player, raceT: 0, length: Infinity, mode: "attract", paceSpeed: player.speed });
   const speed01 = player.speed / PHYS.maxSpeed;
   const fov = effects.update(dt, speed01);
   chase.update(dt, player, fov);
 }
 
+// A rival rear-ended traffic: you hear it if you are near, and you are told.
+function onRivalCrash(r) {
+  const dz = r.z - player.z;
+  if (Math.abs(dz) < 240) sfxSmash(Math.max(-1, Math.min(1, (r.x - player.x) / 26)));
+  if (dz > -40 && dz < 320) hud.popup(r.name + " CRASHED", "rival");
+}
+
+// Racing contact with a rival — never a wreck, always felt.
+function onRivalContact(c) {
+  if (c.kind === "shove") {                       // you, in OVERDRIVE, are the heavier car
+    sfxSmash(c.side); juice.addShake(0.12); juice.rumble(25);
+    hud.popup("SHOVE!", "smash");
+    return;
+  }
+  sfxScrape(c.kind === "side" ? 0.7 : 0.45, c.side);
+  road.worldPos(player.z + (c.kind === "side" ? 0 : c.dz > 0 ? 9 : -9), player.x + (c.kind === "side" ? c.side * 4.95 : 0), _pp);
+  particles.wallSparks(_pp.x, _pp.y + (player.y || 0), _pp.z, backAt(player.z), c.side, 6);
+  kickPose(pose, -c.side * 1.5, c.side * 0.8);
+  juice.addShake(0.06); juice.rumble(15);
+}
+
+// The car directly ahead of you (or, leading, the one behind) and the gap.
+function gapInfo() {
+  let ahead = null, behind = null;
+  for (const r of rivals) {
+    const dz = r.z - player.z;
+    if (dz > 0 && (!ahead || dz < ahead.z - player.z)) ahead = r;
+    if (dz <= 0 && (!behind || dz > behind.z - player.z)) behind = r;
+  }
+  if (ahead) return { name: ahead.name, color: ahead.color, sec: (ahead.z - player.z) / Math.max(20, player.speed), ahead: true };
+  if (behind) return { name: behind.name, color: behind.color, sec: (player.z - behind.z) / Math.max(20, behind.speed), ahead: false };
+  return null;
+}
+
+// A SHAVE — a near miss on a civilian or a rival. Every one pays heat and
+// score, links the chain and hits the lens.
+function onShave(tightness = 0, car2 = null) {
+  const kmh = player.speed / PHYS.maxSpeed * PHYS.topSpeedKmh;
+  // A head-on shave is the same skill at roughly double the closing speed,
+  // so it pays roughly double — that multiplier IS the reason to gamble on
+  // the opposing lane rather than treat it as a wall.
+  const headOn = !!(car2 && car2.oncoming);
+  // SLINGSHOT — the move this game was built around without ever naming it:
+  // ride a car's wake, then break out and take the shave on the way past.
+  // Drafting and near-missing were two adjacent systems; paying the pair as
+  // one named move is what turns a habit into a technique.
+  const slung = !headOn && !!car2 && car2 === draftCar
+    && draftHeldFor >= SLINGSHOT.minDraft && draftSince <= SLINGSHOT.window;
+  if (slung) { draftCar = null; slingshots++; }
+  const precision = (1 + SCORE.precisionMax * tightness)
+    * (headOn ? ONCOMING.nearMissMul : 1) * (slung ? SLINGSHOT.scoreMul : 1);
+  const side = car2 ? Math.sign(car2.x - player.x) : 0;
+  if (headOn) { sfxHorn(side || -1); juice.addShake(0.16); }
+  // EVERY SHAVE IS NOW AUDIBLE. It never was: the only sfx call sat behind a
+  // >=100 km/h gate that the 0.60 speed floor (= 120 km/h) made unreachable,
+  // so the best and most frequent moment in the loop happened in silence.
+  // A band of noise sweeping DOWN in pitch is what a pass-by actually sounds
+  // like, and that Doppler drop is most of why a near miss feels near.
+  sfxWhoosh(tightness, side);
+  // ...and the car you shaved lets you know about it (it also flinches —
+  // traffic.js). Only on the properly close ones, and never in a pile-up.
+  if (!headOn && !(car2 && car2.rival) && tightness >= 0.7 && raceTime - lastHonkT > 1.2) {
+    sfxHonk(car2 && car2.skin.shape, side);
+    lastHonkT = raceTime;
+  }
+  // FUEL. A shave is the main way heat goes back in — tighter pays more, and
+  // a head-on shave in the opposing lane is the richest source in the game.
+  // Not in OVERDRIVE, which only smashes feed (see HEAT.overdriveAt): shaves
+  // paying into it are what made it last forever for a good player.
+  if (!heat.overdrive) {
+    addHeat(heat, (HEAT.nearMiss + HEAT.nearMissTight * tightness)
+      * (headOn ? HEAT.oncomingMul : 1) * (slung ? SLINGSHOT.heatMul : 1) * chainMul());
+  }
+  linkChain();
+  // A shave is punctuated by the LENS, not a freeze: the FOV blows open, the
+  // streaks flood, and on a tight one time dips for a breath. It used to be
+  // a 50ms hitstop plus shake — on the most frequent good moment in the game
+  // (5-8 a minute for a good driver) that read as the frame rate hitching
+  // mid-pass, and shake says CONTACT, which a shave is the opposite of.
+  // The dip costs the same sim time as the freeze did (~0.05s).
+  const perfect = tightness >= 0.7;
+  effects.punchLens(1.5 + 3 * tightness);
+  if (tightness >= 0.55) juice.slowMo(0.18, 0.55);
+  if (perfect || headOn || slung) juice.rumble(perfect ? 24 : 16);
+  const gain = Math.round(SCORE.nearMissBonus * Math.max(1, chain) * precision);
+  score.score += gain;
+  nearMissTimer = 0.8;
+  const label = slung ? "SLINGSHOT! +" + gain
+    : headOn ? "HEAD-ON! +" + gain
+    : perfect ? "PERFECT! +" + gain
+    : "+" + gain;
+  hud.popup(label, slung ? "nitro" : headOn ? "headon" : perfect ? "perfect" : "nearmiss",
+    perfect || headOn || slung);
+  if (kmh < RACE.comboKmh) sfxNearMiss();      // the slow-speed chirp, kept
+}
+
 function stepRace(dt) {
-  const input = getInput();
+  // ── THE LIGHTS ── 3-2-1-GO. The field sits on the grid, engines revving.
+  if (countdown > 0) {
+    const was = Math.ceil(countdown);
+    countdown -= dt;
+    const now = Math.ceil(countdown);
+    if (now !== was) {
+      if (now > 0) { hud.countdown(String(now)); sfxCountdown(now); }
+      else { hud.countdown("GO!"); sfxCountdown(0); hud.sector(sector); juice.rumble(40); }
+    }
+    setEngine(0.16 + 0.1 * Math.max(0, Math.sin(countdown * 7)), 0.6);
+    updatePose(pose, player, dt);
+    const fov = effects.update(dt, 0);
+    chase.update(dt, player, fov);
+    return;
+  }
+  // Over the line: the car rolls on, your hands are off the wheel.
+  const input = player.finished ? { steer: 0 } : getInput();
   // Where the flameout clock stood coming into this frame. Anything below that
   // can put the fire out (addHeat resets it), so this is how CLUTCH knows.
   const flameBefore = heat.flameout;
@@ -613,66 +746,29 @@ function stepRace(dt) {
         sfxPassBy(c.x - player.x, c.skin.shape, player.speed - c.speed);
       }
     },
-    onNearMiss: (tightness = 0, car2 = null) => {
-      const kmh = player.speed / PHYS.maxSpeed * PHYS.topSpeedKmh;
-      // A head-on shave is the same skill at roughly double the closing speed,
-      // so it pays roughly double — that multiplier IS the reason to gamble on
-      // the opposing lane rather than treat it as a wall.
-      const headOn = !!(car2 && car2.oncoming);
-      // SLINGSHOT — the move this game was built around without ever naming it:
-      // ride a car's wake, then break out and take the shave on the way past.
-      // Drafting and near-missing were two adjacent systems; paying the pair as
-      // one named move is what turns a habit into a technique.
-      const slung = !headOn && !!car2 && car2 === draftCar
-        && draftHeldFor >= SLINGSHOT.minDraft && draftSince <= SLINGSHOT.window;
-      if (slung) { draftCar = null; slingshots++; }
-      const precision = (1 + SCORE.precisionMax * tightness)
-        * (headOn ? ONCOMING.nearMissMul : 1) * (slung ? SLINGSHOT.scoreMul : 1);
-      const side = car2 ? Math.sign(car2.x - player.x) : 0;
-      if (headOn) { sfxHorn(side || -1); juice.addShake(0.16); }
-      // EVERY SHAVE IS NOW AUDIBLE. It never was: the only sfx call sat behind a
-      // >=100 km/h gate that the 0.60 speed floor (= 120 km/h) made unreachable,
-      // so the best and most frequent moment in the loop happened in silence.
-      // A band of noise sweeping DOWN in pitch is what a pass-by actually sounds
-      // like, and that Doppler drop is most of why a near miss feels near.
-      sfxWhoosh(tightness, side);
-      // ...and the car you shaved lets you know about it (it also flinches —
-      // traffic.js). Only on the properly close ones, and never in a pile-up.
-      if (!headOn && tightness >= 0.7 && raceTime - lastHonkT > 1.2) {
-        sfxHonk(car2 && car2.skin.shape, side);
-        lastHonkT = raceTime;
-      }
-      // FUEL. A shave is the main way heat goes back in — tighter pays more, and
-      // a head-on shave in the opposing lane is the richest source in the game.
-      // Not in OVERDRIVE, which only smashes feed (see HEAT.overdriveAt): shaves
-      // paying into it are what made it last forever for a good player.
-      if (!heat.overdrive) {
-        addHeat(heat, (HEAT.nearMiss + HEAT.nearMissTight * tightness)
-          * (headOn ? HEAT.oncomingMul : 1) * (slung ? SLINGSHOT.heatMul : 1) * chainMul());
-      }
-      linkChain();
-      // A shave is punctuated by the LENS, not a freeze: the FOV blows open, the
-      // streaks flood, and on a tight one time dips for a breath. It used to be
-      // a 50ms hitstop plus shake — on the most frequent good moment in the game
-      // (5-8 a minute for a good driver) that read as the frame rate hitching
-      // mid-pass, and shake says CONTACT, which a shave is the opposite of.
-      // The dip costs the same sim time as the freeze did (~0.05s).
-      const perfect = tightness >= 0.7;
-      effects.punchLens(1.5 + 3 * tightness);
-      if (tightness >= 0.55) juice.slowMo(0.18, 0.55);
-      if (perfect || headOn || slung) juice.rumble(perfect ? 24 : 16);
-      const gain = Math.round(SCORE.nearMissBonus * Math.max(1, chain) * precision);
-      score.score += gain;
-      nearMissTimer = 0.8;
-      const label = slung ? "SLINGSHOT! +" + gain
-        : headOn ? "HEAD-ON! +" + gain
-        : perfect ? "PERFECT! +" + gain
-        : "+" + gain;
-      hud.popup(label, slung ? "nitro" : headOn ? "headon" : perfect ? "perfect" : "nearmiss",
-        perfect || headOn || slung);
-      if (kmh < RACE.comboKmh) sfxNearMiss();      // the slow-speed chirp, kept
-    },
+    onNearMiss: onShave,
   });
+
+  // ── THE FIELD ── the rivals race; passing one close is a shave like any other.
+  updateRivals(rivals, dt, { traffic, player, raceT: raceTime, length: RIVALS.length, mode: "race", onCrash: onRivalCrash });
+  for (const e of rivalPasses(rivals, player, SCORE.precisionPx, _passes)) {
+    if (Math.abs(e.dx) < 46 && !player.airborne) sfxPassBy(e.dx, "rival", Math.abs(player.speed - e.rival.speed) + 30);
+    if (e.dir > 0 && e.tightness > 0 && !player.airborne && !player.finished) onShave(e.tightness, e.rival);
+  }
+  for (const c of resolveContacts(rivals, player, heat.overdrive, _contacts)) onRivalContact(c);
+
+  // ── PLACES ── every place gained is announced, rung and paid for.
+  const nowPlace = placeOf(rivals, player);
+  if (!player.finished && nowPlace !== place) {
+    if (nowPlace < place) {
+      overtakes += place - nowPlace;
+      addHeat(heat, RIVALS.overtakeHeat * (place - nowPlace));
+      hud.popup("P" + nowPlace, "overtake", true); sfxOvertake(1);
+    } else {
+      hud.popup("P" + nowPlace, "lost"); sfxOvertake(-1);
+    }
+    place = nowPlace;
+  }
 
 
   // Police helicopter — flies in above copTriggerKmh and drops flaming barrels.
@@ -752,7 +848,12 @@ function stepRace(dt) {
   // so the move is: close on the bumper, hold your nerve, swerve out late, and
   // collect the near-miss on the way past. Two mechanics, one fluid line.
   draftSince += dt;
-  const draft = draftTarget(traffic, player.x, player.z, player.y);
+  // The stronger of a civilian's tow and a RIVAL's — the rival's is the one you
+  // can hold, because you are only a touch quicker than it.
+  const dT = draftTarget(traffic, player.x, player.z, player.y);
+  const dR = rivalDraft(rivals, player.x, player.z, player.y, HEAT.draftRange, HEAT.draftLateral);
+  const draft = !dT ? dR : !dR ? dT : dR.closeness > dT.closeness ? dR : dT;
+  if (draft && draft.car.rival && tipOnce("rivalTow")) hud.tip(TIPS.rivalTow);
   draftClose = draft ? draft.closeness : 0;
   if (draft) {
     draftT += dt;
@@ -804,7 +905,7 @@ function stepRace(dt) {
   else if (chain >= 5 && tipOnce("chain")) hud.tip(TIPS.chain);
 
   const hev = {};
-  updateHeat(heat, dt, hev, sector.floor || 0);   // COAST RUN cannot burn you out
+  updateHeat(heat, dt, hev, 0, true);             // a race: run dry and you fall back, not out
   if (hev.overdriveStart) {
     player.rampage = 1;                            // the car model reads this for its aura
     rampageMsg = "OVERDRIVE!"; rampageMsgTimer = 1.6;
@@ -839,6 +940,23 @@ function stepRace(dt) {
     hud.popup(TIERS[hev.tierTo].name, "milestone", hev.tierTo === 3);
   }
   if (heat.dead) { endRun(); return; }
+
+  // ── THE LINE ──
+  if (!player.finished && player.z >= RIVALS.length) {
+    player.finished = true;
+    player.finishT = raceTime - (player.z - RIVALS.length) / Math.max(1, player.speed);
+    finishPlace = placeOf(rivals, player);
+    place = finishPlace;
+    postFinish = 0;
+    juice.slowMo(0.9, 0.4); juice.rumble([60, 40, 120]); effects.punchLens(6);
+    rampageMsg = finishPlace === 1 ? "YOU WIN!" : ordinal(finishPlace) + " PLACE"; rampageMsgTimer = 2.4;
+    sfxFinish(finishPlace);
+  }
+  if (postFinish >= 0) {
+    postFinish += dt;
+    player.invuln = Math.max(player.invuln, 0.3);
+    if (postFinish > 2.6) { endRun(); return; }
+  }
 
   // Combo decay (a lapsed chain dumps the meter), flash timers.
   if (chainTimer > 0) { chainTimer -= dt; if (chainTimer <= 0) chain = 0; }
@@ -923,8 +1041,9 @@ function render() {
   // Gone for 45ms of every 150: still unmistakable, but a pulse rather than the
   // old half-on/half-off 70ms strobe, which made the car you are steering out
   // of trouble invisible for half of the moment you most need to see it.
-  car.root.visible = !(state === STATE.RACE && player.invuln > 0 && performance.now() % 150 < 45);
+  car.root.visible = !(state === STATE.RACE && !player.finished && player.invuln > 0 && performance.now() % 150 < 45);
   trafficView.update(traffic, FIXED_DT, player.z, player);
+  rivalsView.update(rivals, player, nightT, state === STATE.RACE);
   coinsView.update(traffic, player.z);
   nitroView.update(traffic, player.z);
   rampsView.update(traffic, player.z);
@@ -942,6 +1061,12 @@ function render() {
     sectorIdx, sectorName: sector.name,
     sectorProgress: (player.z - sectorStartZ(sectorIdx)) / Math.max(1, nextSectorZ(sectorIdx) - sectorStartZ(sectorIdx)),
     dist: player.z,
+    // THE RACE
+    racing: state === STATE.RACE || state === STATE.PAUSED,
+    place, field: RIVALS.cars.length + 1, gap: gapInfo(),
+    raceProgress: Math.max(0, Math.min(1, player.z / RIVALS.length)),
+    toGo: Math.max(0, RIVALS.length - player.z),
+    dots: rivals.map((r) => ({ p: Math.max(0, Math.min(1, r.z / RIVALS.length)), color: r.color })),
     rampageActive: heat.overdrive, rampageMsg, rampageMsgTimer,
     heat: heat.v, heatTier: heat.tier, overdrive: heat.overdrive,
     flameout: heat.flameout, drafting: state === STATE.RACE && draftStreak > 0,

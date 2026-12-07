@@ -158,7 +158,7 @@ function audit(policy, seconds) {
       if (hit) { T.smashCar(hit, p.x); crashes++; p.speed = Math.max(PHYS.startSpeed * 0.5, p.speed * 0.5); p.invuln = 1.4; H.addHeat(h, -HEAT.crash); }
     }
     if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - DT);
-    H.updateHeat(h, DT, {}, sector.floor || 0);
+    H.updateHeat(h, DT, {}, sector.floor || 0, true);   // a race: no flameout
     t += DT;
   }
   const min = t / 60;

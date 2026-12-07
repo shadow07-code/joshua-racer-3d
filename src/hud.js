@@ -34,6 +34,14 @@ export function makeHud(onPlayAgain) {
     goGradeLetter = el("go-grade-letter"), goGradeQual = el("go-grade-qual"),
     goPeak = el("go-peak");
   const popupsEl = el("popups");
+  // THE RACE
+  const posN = el("pos-n"), posOf = el("pos-of"), raceGap = el("race-gap"), cdEl = el("countdown");
+  const goTitle = el("go-title"), goGrade = el("go-grade"), goStand = el("go-standings"), goOvertakes = el("go-overtakes");
+  const secTrack = el("sector-track");
+  let dotEls = null, lastGap = "";
+  const hex = (c) => "#" + c.toString(16).padStart(6, "0");
+  const ordinal = (n) => n + (n === 1 ? "ST" : n === 2 ? "ND" : n === 3 ? "RD" : "TH");
+  const clock = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
   if (goBtn && onPlayAgain) goBtn.addEventListener("click", onPlayAgain);
 
   // Floating score / milestone popup that rises + fades (juice). kind ∈
@@ -54,7 +62,7 @@ export function makeHud(onPlayAgain) {
   let bannerTimer = null;
   function sector(s) {
     if (!banner) return;
-    if (bIdx) bIdx.textContent = "SECTOR " + s.index;
+    if (bIdx) bIdx.textContent = "STAGE " + s.index;
     if (bName) bName.textContent = s.name;
     if (bSub) bSub.textContent = s.sub;
     banner.classList.add("show");
@@ -73,6 +81,16 @@ export function makeHud(onPlayAgain) {
     tipTimer = setTimeout(() => tipEl.classList.remove("show"), 3400);
   }
   function clearTip() { if (tipEl) tipEl.classList.remove("show"); clearTimeout(tipTimer); }
+
+  // The lights: 3, 2, 1, GO — each one pops in and fades.
+  function countdown(text) {
+    if (!cdEl) return;
+    cdEl.textContent = text;
+    cdEl.classList.remove("show", "go");
+    void cdEl.offsetWidth;                         // restart the animation
+    cdEl.classList.add("show");
+    if (text === "GO!") cdEl.classList.add("go");
+  }
 
   const fmt = (n) => Math.floor(n).toLocaleString();
 
@@ -111,8 +129,30 @@ export function makeHud(onPlayAgain) {
       if (on && driftT) driftT.textContent = (s.driftT || 0).toFixed(1) + "s";
     }
     if (secName) secName.textContent = s.sectorName || "";
-    if (secDist) secDist.textContent = Math.floor(s.dist || 0).toLocaleString() + " m";
-    if (secBar) secBar.style.width = (Math.max(0, Math.min(1, s.sectorProgress || 0)) * 100).toFixed(1) + "%";
+    if (s.racing) {
+      // THE RACE: place, who is next up the road, and the whole field on a line.
+      if (posN) { posN.textContent = s.place; posN.classList.toggle("p1", s.place === 1); }
+      if (posOf) posOf.textContent = "/" + s.field;
+      if (raceGap) {
+        const g = s.gap;
+        const txt = g ? (g.ahead ? "▲ " : "▼ ") + '<b style="color:' + hex(g.color) + '">' + g.name + "</b> " +
+          (g.ahead ? "+" : "−") + g.sec.toFixed(1) + "s" : "";
+        if (txt !== lastGap) { raceGap.innerHTML = txt; lastGap = txt; }
+      }
+      if (secDist) secDist.textContent = s.toGo > 0 ? (s.toGo / 1000).toFixed(1) + " KM TO GO" : "FINISH";
+      if (secBar) secBar.style.width = (s.raceProgress * 100).toFixed(1) + "%";
+      if (secTrack && s.dots) {
+        if (!dotEls) {
+          dotEls = s.dots.map((d) => { const e = document.createElement("i"); e.className = "rdot"; e.style.background = hex(d.color); secTrack.appendChild(e); return e; });
+          const you = document.createElement("i"); you.className = "rdot you"; secTrack.appendChild(you); dotEls.push(you);
+        }
+        s.dots.forEach((d, i) => { dotEls[i].style.left = (d.p * 100).toFixed(2) + "%"; });
+        dotEls[dotEls.length - 1].style.left = (s.raceProgress * 100).toFixed(2) + "%";
+      }
+    } else {
+      if (secDist) secDist.textContent = Math.floor(s.dist || 0).toLocaleString() + " m";
+      if (secBar) secBar.style.width = (Math.max(0, Math.min(1, s.sectorProgress || 0)) * 100).toFixed(1) + "%";
+    }
     if (nearmissEl) nearmissEl.style.opacity = s.nearMissTimer > 0 ? Math.min(1, s.nearMissTimer / 0.8).toFixed(2) : 0;
     if (crashEl) crashEl.style.opacity = (s.crashFlash > 0 ? Math.min(0.55, s.crashFlash) : 0).toFixed(3);
 
@@ -174,9 +214,25 @@ export function makeHud(onPlayAgain) {
     }
     if (goNitro) goNitro.textContent = g.nitros || 0;
     if (goAir) goAir.textContent = (g.bestAir || 0).toFixed(1) + "S";
+    // THE RACE: the place is the headline, then the field as it crossed the line.
+    if (g.place) {
+      if (goTitle) goTitle.textContent = g.place === 1 ? "VICTORY" : "RACE OVER";
+      if (goSector) goSector.textContent = ordinal(g.place) + " PLACE";
+      if (goSectorIdx) goSectorIdx.textContent = clock(g.raceTime || 0);
+      if (goGrade) goGrade.style.display = "none";
+      if (goOvertakes) goOvertakes.textContent = g.overtakes || 0;
+      if (goStand && g.standings) {
+        const win = g.standings[0].time;
+        goStand.innerHTML = g.standings.map((r, i) =>
+          '<div class="gs-row' + (r.isPlayer ? " you" : "") + '"><span class="gs-pos">' + (i + 1) + "</span>" +
+          '<span class="gs-sw" style="background:' + (r.isPlayer ? "#e40058" : hex(r.color)) + '"></span>' +
+          '<span class="gs-name">' + r.name + "</span>" +
+          '<span class="gs-time">' + (i === 0 ? clock(r.time) : "+" + (r.time - win).toFixed(1) + "s") + "</span></div>").join("");
+      }
+    }
     if (goPanel) goPanel.classList.add("show");
   }
   function hideGameOver() { if (goPanel) goPanel.classList.remove("show"); }
 
-  return { update, showGameOver, hideGameOver, popup, clearPopups, sector, clearSector, tip, clearTip };
+  return { update, showGameOver, hideGameOver, popup, clearPopups, sector, clearSector, tip, clearTip, countdown };
 }

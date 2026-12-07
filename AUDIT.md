@@ -40,7 +40,7 @@ balance spreadsheet, and all of them are the first thing a player's gut notices.
 | 10 | Row cadence is a metronome | ~~Medium~~ **Overstated** | spawn spacing is ±3 units, but measured at the PLAYER, rows already arrive with a 59-80% spread (crashes, heat-driven speed, mixed civilian speeds) | **Corrected** — rhythm added anyway for the fairness gain below (AUDIT 8) |
 | 15 | Two-lane gap jumps could land on any row | Medium | worst two-lane thread ratio 1.67 — the hardest rows were close to unavoidable | **Fixed** (AUDIT 8): only after a breather, worst 2.31 |
 | 11 | Traffic is slow enough to read as a jam | Low | civilians 31-65 km/h-equivalent against your 120-200 | Recommended (§3) |
-| 12 | There is nobody to race | Design | no rival exists; "racing" is solo survival | Your call (§7) |
+| 12 | There is nobody to race | Design | no rival exists; "racing" is solo survival | **Done 2026-12-07** — the game is a race against five AI rivals (TUNING_LOG "THE RACE") |
 | 13 | Vehicles cost ~18 draw calls each | Medium (phones) | 17-20 meshes, 8-9 materials per car | **Fixed** (AUDIT 6 in TUNING_LOG) — ~7 per car |
 | 14 | Online leaderboard down | High (product) | `/api/leaderboard` → 502 | Owner action (§7) |
 

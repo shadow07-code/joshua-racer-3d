@@ -11,6 +11,12 @@ here can be reverted on its own — each entry is one commit.
 - HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
 - Phone performance: pixel-ratio cap, shadow map size, particle counts.
 
+## 2026-12-07 — THE RACE: five AI rivals, lighter traffic, no oncoming (jr3d-v44)
+
+- **What:** the endless survival run became a race (owner: "an actual racing game with lighter traffic, no incoming traffic, AI racing rivals"). Five rivals (`entities/rivals.js`, `render3d/rivals3d.js`), a 3-2-1-GO grid start from the back, a 12 km finish line, live place / gap / field-on-a-bar HUD, a results screen with the finishing order. Rivals are tows, shaves and places (each pays heat); contact is racing contact. Traffic: one car a row, sometimes two, rows 150 apart; no opposing lane, no helicopter; stages LIGHTS OUT → FINAL SPRINT. No flameout death. Heat drain 0.040+0.058h → 0.015+0.022h, crash 0.45 → 0.30 heat. Rival cars are lite copies of yours merged to one mesh per material (`render3d/merge.js`, shared with traffic).
+- **Why:** the owner's direction. The drain cut is measured: half the traffic is half the fuel — at the old drain a careful, skilled bot averaged 23% heat and could not catch the slowest rival.
+- **Evidence:** `node tools/racetest.mjs 63`: NOVICE mean P5.5 (never wins), EXPERT P3.3 (3 wins in 63), PRO P3.3 (2 wins), RACER (crashes ~41 a race) P5.9; every rival finishes every race; winner ~2:08. densitytest worst 3.05 (lighter rows), heattest/simtest clean. In the browser (sound OFF): countdown 3-2-1-GO, P6 → overtakes, finish → results with the field; the real game verified running in real time.
+
 ## 2026-12-02 — AUDIT 9: a busier opposing lane — tried, NOT shipped
 
 - **What was tried:** a per-sector multiplier on the opposing lane's car rate (WRONG WAY 1.0 → RED LINE 1.6).

@@ -60,7 +60,7 @@ export function addHeat(h, amount) {
 // without this module knowing anything about them. `floor` is the current
 // sector's minimum (COAST RUN's warm-up, src/stages.js) — the bar never drains
 // below it, so the flameout clock cannot start there.
-export function updateHeat(h, dt, events, floor = 0) {
+export function updateHeat(h, dt, events, floor = 0, noFlameout = false) {
   if (h.dead) return;
 
   // Overdrive burns heat at a flat, brutal rate instead of the normal curve —
@@ -88,7 +88,8 @@ export function updateHeat(h, dt, events, floor = 0) {
   // a run. The clock runs any time you are BELOW flameoutClear rather than only
   // at exactly zero — otherwise the crumbs you pick up incidentally from passing
   // traffic hold you at 0.001 forever and the fire can never actually kill you.
-  if (h.v <= HEAT.flameoutClear) {
+  // A RACE has no flameout (2026-12-07): run dry and you simply fall back.
+  if (!noFlameout && h.v <= HEAT.flameoutClear) {
     if (h.flameout === 0 && events) events.flameoutStart = true;
     h.flameout += dt;
     if (h.flameout >= HEAT.flameoutSeconds) {

@@ -54,9 +54,9 @@ function laneChangeSeconds(throttle01, lanes = 1) {
 // below, so this cannot quietly drift out of date.
 function carsPerRow(dm, oncomingOn) {
   const candidates = ROAD.laneCount - 1 - (oncomingOn ? 1 : 0);   // minus the gap lane
-  const extra = Math.max(0, dm - 1) * 1.5;
   const spare = candidates >= 3 ? 1 : 0;                          // always leave a way through
-  return Math.min(Math.max(1, candidates - spare), 2 + extra);
+  // The race's lighter rows (2026-12-07): one car, plus a second by chance.
+  return Math.min(Math.max(1, candidates - spare), 1 + T.secondCarChance(dm));
 }
 
 line("\n══ ROAD DENSITY AUDIT ══");

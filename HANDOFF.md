@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v43` — **bump on every code change** |
+| **Service worker** | `jr3d-v44` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 | **Audit** | `AUDIT.md` (2026-11-03) — measured findings, what was fixed, what is recommended next |
@@ -21,7 +21,46 @@ memory dir (`joshua-racer-3d-direction.md`, `joshua-racer-3d-architecture.md`).
 
 ---
 
-## 0. READ THIS FIRST — the game was fundamentally redesigned on 2026-09-10
+## 0. READ THIS FIRST — since 2026-12-07 it is a RACE
+
+The owner's call: *"make this an actual racing game with lighter traffic, no
+incoming traffic, AI racing rivals."* So:
+
+- **The race.** You start at the back of a grid of five AI rivals (VEGA, RAZOR,
+  NOVA, BLITZ, KAI — `RIVALS` in config.js), a 3-2-1-GO, and the first car over
+  the line at `RIVALS.length` (12 km, ~2:10 for the winner) wins. Live place
+  (P#/6), the car ahead and the gap, distance to go with the whole field as dots
+  on a bar; a results screen with the finishing order and times.
+- **HEAT is still the engine** — risk is speed — but **there is no flameout
+  death**: run cold and you simply watch the pack drive away (`updateHeat(...,
+  noFlameout)`). The rivals plug into the existing verbs: a rival's SLIPSTREAM
+  is a tow you can actually hold (you are only a touch quicker), passing one
+  close is a SHAVE (and a SLINGSHOT off its tow), every place gained pays
+  `RIVALS.overtakeHeat`. Contact with a rival is racing contact — side by side
+  you lean apart, nose to tail you are held off its bumper — never a wreck; in
+  OVERDRIVE you shove it aside.
+- **The rivals** (`entities/rivals.js`, pure sim; `render3d/rivals3d.js`) drive
+  your own car in their colours with a name tag. Each holds a pace (its
+  personality), reads its lane ahead and changes lane only into one clear
+  alongside AND ahead, else lifts and follows — the moment you get past. Lower
+  skill reads less far and has moments of inattention, so now and then one
+  rear-ends a truck in front of you ("RAZOR CRASHED"). A mild rubber band (±5%,
+  beyond 220 units) keeps the pack in sight without handing you places.
+- **Lighter traffic, no opposing lane, no helicopter.** Rows of one car,
+  sometimes two (`TRAFFIC`), 150 apart. The sectors are the race's STAGES (LIGHTS
+  OUT → COAST ROAD → DUSK → NIGHTFALL → FINAL SPRINT): darker and a little busier
+  as you go; `oncoming`/`cops` are off in all of them (the code remains).
+- **Balance** is measured by `node tools/racetest.mjs` (seeded races, the
+  heattest bots plus a careful PRO bot): never looking for risk loses (NOVICE
+  mean P5.5), skilled driving is in the podium fight (EXPERT/PRO mean P3.3, the
+  odd win), a crash-happy driver loses. Half the traffic is half the fuel, so
+  the drain was cut to match (0.040+0.058h → 0.015+0.022h) and a crash costs
+  0.30 heat, not 0.45.
+
+What follows is the history of the endless game the race grew out of. It still
+explains every system the race runs on.
+
+## 0b. The game was fundamentally redesigned on 2026-09-10
 
 The owner reported, after everything below was built, that the game **still was not
 fun**. The diagnosis: it had **one verb and no economy**. You steered. Coins, nitro,
@@ -337,6 +376,9 @@ fired four seconds into every run for doing nothing.
 
 ## 2. Direction & locked decisions (these OVERRIDE the brief)
 
+- **It is a RACE against five AI rivals (2026-12-07)** — lighter traffic, **no
+  oncoming traffic**, no flameout death, a finish line. See §0. The endless
+  survival game, the opposing lane and the helicopter are retired, not deleted.
 - **No music.** The owner had the MP3 bed removed on 2026-09-27. Sound is the
   procedural engine + effects only, behind one SOUND: ON/OFF toolbar button that
   must stay reachable from the title screen and during a race. **When testing in
@@ -419,11 +461,16 @@ src/
     player.js     speed ramp, asymmetric steer ease, LATERAL MOMENTUM + slip, fences, weight transfer
     traffic.js    ported (x,z) sim: spawnRow/gap-lane, no-collision AI, checkTrafficHit, smashCar,
                   TRAFFIC_TYPES, coins (+ checkCoinGrab), SPAWN_ROW_GAP
-    cops.js       helicopter sortie sim + barrels + checkBarrelHit
+    cops.js       helicopter sortie sim + barrels + checkBarrelHit (off in the race)
+    rivals.js     THE RACE: five AI rivals (pace, lane reading, follow-or-pass, incidents),
+                  plus the shared player↔rival rules — rivalDraft, rivalPasses, resolveContacts,
+                  placeOf, standings (pure; tools/racetest.mjs drives it headless)
   render3d/
     scene.js      renderer, dusk sky shader, sun SPRITE (layer 1 → excluded from the reflection cam),
                   lights, FogExp2, env cube map; exposes follow(cam)
     road.js       curveAt(z) centerline engine, worldPos(z,x,out), headingAt(z), dynamic road ribbon
+    rivals3d.js   the rivals on screen: lite copies of your car (models.js makeCar({lite})) + name tags
+    merge.js      mergeParts / mergeStatic — one mesh per material (vehicles, rival cars)
     camera.js     damped chase cam, locked horizon, speed-reactive dolly, snap() for fresh runs
     models.js     player supercar mesh + RAMPAGE aura; setSteer(a), setRampage(on,t)
     vehicles.js   traffic 3D models + makeTrafficView (brake/turn-signal lights)
@@ -572,7 +619,9 @@ Everything numeric lives in **`src/config.js`**.
 
 | Want to change | Knob | Now |
 |---|---|---|
-| How far apart rows are, before multipliers | `SPAWN_ROW_GAP` (`entities/traffic.js`) | 125 |
+| The race | `RIVALS` in config.js | 12 km; paces 0.90 / 0.875 / 0.845 / 0.805 / 0.76 of top speed; skill 0.65–0.95; band ±5% beyond 220 u; +0.06 heat per place gained |
+| Traffic weight | `TRAFFIC` in config.js | rows 150 apart (`SPAWN_ROW_GAP`), 1 car + 35% chance of a 2nd (+0.5 × (density−1)) |
+| How far apart rows are, before multipliers | `SPAWN_ROW_GAP` (`entities/traffic.js`) | `TRAFFIC.rowGap` (150; was 125 before the race) |
 | How much busier the road is when cold than hot | `HEAT.densityMul` | 0.28, **inverted** — see `heatDensity()` |
 | Per-sector escalation | `density` in `src/stages.js` | 1.00 → 1.28, endless caps at 1.45 |
 | Surge/breather swing | `RACE.densityWaveAmp` | 0.10 |
@@ -614,7 +663,15 @@ const { makePlayer, updatePlayer } = await imp("entities/player.js");
 **Always** `node --check` every changed file first — it catches typos in seconds. The headless path
 now also covers the opposing lane, nitro, ramps and the jump arc — see the pattern in §6A below.
 
-**§6B. `node tools/heattest.mjs`** — the BALANCE harness. Sections G/H print the
+**§6R. `node tools/racetest.mjs [worlds] [overrides]`** — THE RACE harness, the
+balance instrument since 2026-12-07. Seeded whole races mirroring `stepRace`
+(rivals, tows, shaves on rivals, contact, places, the line) with the NOVICE,
+RACER, EXPERT and PRO bots; prints each one's spread of finishing places and
+three checks. Sweep a value without editing the source:
+`node tools/racetest.mjs 63 drainBase=0.02 pace=0.97` (`pace` scales every rival).
+
+**§6B. `node tools/heattest.mjs`** — the ECONOMY harness (the endless game's; its
+bots no longer die of flameout, because the race has none). Sections G/H print the
 sector and rank ladders (I, L and M were the NOS/brake/tow-decay checks and
 went with those systems); **J** sweeps drift across
 weave styles (this is what caught the slip-vs-velocity bug), and **K** asserts the
@@ -721,6 +778,16 @@ that a ramp triggers exactly once and only in its own lane.
   only runs on the first tap. So `audio.js` reads the saved `jr3d.sfx` at module
   load; when it only read it inside `initAudio()`, the button said ON to a player
   who had switched sound off, right up until they touched the screen.
+
+- **The debug build's frame stepper dies on a browser-pane screenshot.** The
+  stub in `tools/debug/hook.js` holds one rAF callback; after a `computer`
+  screenshot the next `__step` no longer advances anything (no exception). Save
+  frames with `__shot()` / `__film()` instead, or reload. The real game (real
+  rAF) is unaffected — verified running through a screenshot in real time.
+- **A bot left on a lane LINE farms near misses** off every car in both lanes
+  (11 units from each centre = a near-perfect shave, no contact). A real tactic,
+  and a real risk the moment a car changes lane — but it made racetest's old
+  COWARD bot look competent. Bots that mean "no risk" must hold a lane centre.
 
 - **A breather is a stretch with nothing to shave.** Variance in when traffic
   arrives costs a player near empty more than it gives back — the first rhythm

@@ -206,7 +206,9 @@ function runBot(policy, seconds) {
     }
     if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - DT);
     const ev = {};
-    H.updateHeat(h, DT, ev, sector.floor || 0);
+    // The game is a race now (2026-12-07): running dry no longer ends it, so the
+    // bots no longer die of it either — see tools/racetest.mjs for who WINS.
+    H.updateHeat(h, DT, ev, sector.floor || 0, true);
     if (ev.overdriveStart) overdrives++;
     if (flameBefore >= HEAT.clutchAfter && h.flameout === 0 && !h.dead) clutches++;
     maxHeat = Math.max(maxHeat, h.v);

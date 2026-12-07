@@ -2,7 +2,7 @@
 // Network-first for the app shell (HTML/JS/manifest) so deploys roll out live;
 // cache-first for heavy static assets (vendored Three.js, icons). Falls
 // back to cache when offline so the installed PWA still launches.
-const VERSION = "jr3d-v43";
+const VERSION = "jr3d-v44";
 const ASSETS = [
   "./",
   "./index.html",
@@ -30,7 +30,10 @@ const ASSETS = [
   "./src/entities/player.js",
   "./src/entities/traffic.js",
   "./src/entities/cops.js",
+  "./src/entities/rivals.js",
   "./src/render3d/vehicles.js",
+  "./src/render3d/rivals3d.js",
+  "./src/render3d/merge.js",
   "./src/render3d/coins.js",
   "./src/render3d/nitro.js",
   "./src/render3d/ramps.js",

@@ -6,6 +6,7 @@
 // wheels live in pivot groups so they steer (setSteer).
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeStatic } from "./merge.js";
 
 const RED = 0xE40058;
 
@@ -14,12 +15,15 @@ function rbox(w, h, d, r) {
   return new RoundedBoxGeometry(w, h, d, 3, r);
 }
 
-export function makeCar() {
+// opts: color (paint), letter (the deck badge), lite — a RIVAL's car: the same
+// body and wheels baked into one mesh per material (no steering wheels, no
+// headlight beams, pool, underglow or overdrive aura), ~10 draw calls not ~40.
+export function makeCar({ color = RED, letter = "J", lite = false } = {}) {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const paint = new THREE.MeshPhysicalMaterial({ color: RED, metalness: 0.4, roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.4 });
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.4, roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.4 });
   paint.envMapIntensity = 0.5;    // softer highlights — no blown specular on the curves
   const glass = new THREE.MeshPhysicalMaterial({ color: 0x18242f, metalness: 0.1, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.4 });
   glass.envMapIntensity = 0.45;   // diffuse reflections — no mirror-bright sun hotspot
@@ -66,7 +70,7 @@ export function makeCar() {
   add(rbox(1.7, 0.5, 0.6, 0.2), headMat, -2.4, 1.7, 9.0);
 
   // White "J" on the rear deck, facing the chase cam (reads upright).
-  const jTex = makeLetterTexture("J");
+  const jTex = makeLetterTexture(letter);
   const jMat = new THREE.MeshStandardMaterial({ map: jTex, transparent: true, emissive: 0xffffff, emissiveMap: jTex, emissiveIntensity: 0.3, roughness: 0.5 });
   const jPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.4), jMat);
   jPlane.rotation.y = Math.PI;
@@ -194,6 +198,12 @@ export function makeCar() {
     const fade = Math.max(0, 1 - y / 14);
     shadow.material.opacity = fade;
     poolMat.opacity = 0.40 * nightLevel * fade;
+  }
+
+  if (lite) {
+    for (const o of [...body.children]) if (o.isMesh && o.material === beamMat) body.remove(o);
+    ground.remove(pool); root.remove(under); root.remove(aura);
+    mergeStatic(body, true);
   }
 
   return { root, body, setSteer, setWheelSpin, setRampage, setNight, setAir };

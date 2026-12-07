@@ -39,7 +39,8 @@ export function resetTips() {
 export const TIPS = {
   draft:    "TAILGATE — sit in the slipstream, then swerve out late",
   slingshot:"SLINGSHOT — shave the car you were towing off for double",
-  lowHeat:  "BURNING OUT — take a risk or the run ends",
+  lowHeat:  "RUNNING COLD — take a risk or the pack drives away",
+  rivalTow: "TOW A RIVAL — sit in their slipstream, then slingshot past",
   drift:    "SLIDE — commit to the cut and the drift scores",
   chain:    "CHAIN — keep taking risks, a crash resets it",
   oncoming: "LEFT LANE IS TWO-WAY — head-on shaves pay double",

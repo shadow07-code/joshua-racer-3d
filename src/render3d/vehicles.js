@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { ONCOMING, TRAFFIC_FADE } from "../config.js";
 import { FLINCH_T, SPAWN_AHEAD } from "../entities/traffic.js";
+import { mergeParts } from "./merge.js";
 
 // FADE IN FROM THE FOG. Every material on a vehicle gets one extra line after
 // three.js's own fog: blend toward the fog colour by `uFade` (1 = all fog). The
@@ -25,39 +26,6 @@ function addFade(mat, fade) {
 function rbox(w, h, d, r) {
   r = r ?? Math.max(0.25, Math.min(w, h, d) * 0.3);
   return new RoundedBoxGeometry(w, h, d, 3, r);
-}
-
-// One BufferGeometry from several (position/normal/uv; indexed or not —
-// RoundedBoxGeometry is not), each baked with its own transform. The job of
-// BufferGeometryUtils.mergeGeometries, which is not vendored.
-function mergeParts(parts) {
-  let nv = 0, ni = 0;
-  const baked = parts.map(({ geo, o }) => {
-    o.updateMatrix();
-    const b = geo.clone().applyMatrix4(o.matrix);
-    nv += b.attributes.position.count; ni += b.index ? b.index.count : b.attributes.position.count;
-    return b;
-  });
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  let v = 0, i = 0;
-  for (const b of baked) {
-    pos.set(b.attributes.position.array, v * 3);
-    nor.set(b.attributes.normal.array, v * 3);
-    uv.set(b.attributes.uv.array, v * 2);
-    const n = b.attributes.position.count;
-    if (b.index) { const ix = b.index.array; for (let k = 0; k < ix.length; k++) idx[i + k] = ix[k] + v; i += ix.length; }
-    else { for (let k = 0; k < n; k++) idx[i + k] = k + v; i += n; }
-    v += n;
-    b.dispose();
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
-  out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  out.computeBoundingSphere();
-  return out;
 }
 
 // THE SHAPE of a vehicle type, built once and shared by every car of that type:

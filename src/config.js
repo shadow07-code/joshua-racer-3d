@@ -193,6 +193,45 @@ export const FOG = {
 // at traffic.js SPAWN_AHEAD; opposing cars get a body at ONCOMING.cullAhead.
 export const TRAFFIC_FADE = { span: 70 };
 
+// ── THE RACE ── (2026-12-07) The game is a race now: you start last behind five
+// AI rivals and the first car over the line at `length` wins. HEAT is still the
+// engine — risk is speed — but running cold no longer kills you: you just watch
+// the pack drive away. entities/rivals.js is the field; main.js the race.
+export const RIVALS = {
+  length: 12000,            // start line to finish line
+  countdown: 3,             // 3-2-1 before the lights go out
+  // Pace = the share of the car's top speed the rival holds on a clear road; a
+  // rival loses a few % more weaving traffic. Skill = how far ahead it reads the
+  // road (lower: later swerves, the odd moment of inattention, more incidents).
+  cars: [
+    { name: "VEGA",  color: 0x2f6bff, pace: 0.90, skill: 0.95, grid: [-11, 100] },
+    { name: "RAZOR", color: 0xff7a1a, pace: 0.875, skill: 0.70, grid: [11, 82] },
+    { name: "NOVA",  color: 0x9a46ff, pace: 0.845, skill: 0.85, grid: [-11, 64] },
+    { name: "BLITZ", color: 0x23c96a, pace: 0.805, skill: 0.65, grid: [11, 46] },
+    { name: "KAI",   color: 0x18c9d6, pace: 0.76, skill: 0.75, grid: [-11, 28] },
+  ],
+  playerGrid: [11, 10],     // you start at the back
+  // The rubber band is a NUDGE, not a leash: a rival more than bandFrom ahead of
+  // you eases off by up to `band`, one that far behind pushes on by as much. It
+  // keeps the pack in sight; it cannot hand you a place you did not drive for.
+  band: 0.05, bandFrom: 220, bandSpan: 600,
+  latMax: 58,               // a rival's top sideways speed (u/s)
+  accel: 15, brake: 22,     // how fast a rival gains / sheds speed (u/s²)
+  lookBase: 26, lookS: 0.95,// it plans lookBase + speed × lookS × (0.6 + 0.4 × skill) ahead
+  lapse: 0.12,              // per second × (1 − skill): a moment of inattention
+  crashKeep: 0.5,           // speed a rival keeps after hitting traffic
+  crashRecover: 1.1,        // seconds it wobbles afterwards
+  overtakeHeat: 0.06,       // heat for every place you gain
+  firstRowZ: 260,           // traffic starts past the grid
+};
+
+// LIGHTER TRAFFIC for the race: rows of one car, sometimes two, further apart
+// (traffic.js). The rivals are the race; traffic is the fuel and the weave.
+export const TRAFFIC = {
+  rowGap: 150,              // base spacing between rows (was 125)
+  secondCar: 0.35,          // chance of a second car in a row, + 0.5 × (density − 1)
+};
+
 export const KEYS = {
   left:  ["ArrowLeft", "a", "A"],
   right: ["ArrowRight", "d", "D"],
@@ -266,8 +305,11 @@ export const HEAT = {
   // simply less traffic to reach now, so the same drain left a cold player
   // losing ground even while shaving a car on every row. Still urgent — a full
   // bar and no risk is about 16 seconds.
-  drainBase: 0.040,        // per second at zero heat
-  drainScale: 0.058,       // extra per second at full heat
+  // THE RACE (2026-12-07) halved the traffic, and with it the fuel: at the old
+  // drain (0.040 + 0.058 × heat) even a careful, skilled bot sat at 23% heat and
+  // could not catch the slowest rival. Cut to match (tools/racetest.mjs).
+  drainBase: 0.015,        // per second at zero heat
+  drainScale: 0.022,       // extra per second at full heat
 
   // Gains. Tuned so a good near-miss roughly cancels 2s of decay, and a deep
   // tailgate is worth about the same — two different routes to the same fuel.
@@ -288,7 +330,10 @@ export const HEAT = {
   sectorBonus: 0.18,       // clean top-up for reaching a new sector
 
   // Costs.
-  crash: 0.45,             // a crash is survivable if you are hot, fatal if cold
+  // A crash costs half your speed AND this much heat. 0.45 was sized to the
+  // survival game, where it was the whole penalty; in a race the lost speed
+  // and the broken chain already cost you the place.
+  crash: 0.30,
 
   // Zero-heat grace. Long enough for one desperate lunge at a car.
   flameoutSeconds: 4.0,

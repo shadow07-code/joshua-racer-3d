@@ -381,7 +381,7 @@ export function stopSkid() {
 // of displaced air and its engine/tyre hum, falling in pitch as it goes by
 // (Doppler), on the side it is actually on, louder the closer and bigger it
 // is. Until now traffic made no sound at all unless you shaved it.
-const HUM_HZ = { bus: 52, truck: 58, suv: 78, sedan: 92, taxi: 96 };
+const HUM_HZ = { bus: 52, truck: 58, suv: 78, sedan: 92, taxi: 96, rival: 150 };   // a rival is a supercar: a higher, harder note
 let lastPassBy = -1;
 export function sfxPassBy(dx, shape = "sedan", closing = 70) {
   if (!ctx) return;
@@ -635,6 +635,40 @@ export function sfxAlert() {
     });
   });
 }
+// ── THE RACE ──
+// The lights: three short pips, then GO an octave up and held.
+export function sfxCountdown(n) {
+  if (!ctx) return;
+  const t = ctx.currentTime, go = n <= 0;
+  tone(t, "sine", go ? 1318 : 659, null, 0.006, go ? 0.5 : 0.16, go ? 0.16 : 0.12, 0, uiBus);
+  tone(t, "triangle", go ? 2637 : 1318, null, 0.004, go ? 0.3 : 0.08, 0.03, 0, uiBus);
+}
+// A place gained: a bright rising pair. A place lost: one low, falling note.
+export function sfxOvertake(dir) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (dir > 0) {
+    tone(t, "sine", noteHz("E", 5), null, 0.005, 0.12, 0.09, 0, uiBus);
+    tone(t + 0.07, "sine", noteHz("B", 5), null, 0.005, 0.22, 0.09, 0, uiBus);
+  } else {
+    tone(t, "triangle", noteHz("D", 4), noteHz("A", 3), 0.01, 0.3, 0.06, 0, uiBus);
+  }
+}
+// Over the line. A win is a held major chord climbing in; anything else is a
+// short, honest two-note sting.
+export function sfxFinish(place) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  if (place === 1) {
+    [["C", 5, 0], ["E", 5, 0.08], ["G", 5, 0.16], ["C", 6, 0.24]].forEach(([n, oc, off], i) =>
+      tone(t + off, "triangle", noteHz(n, oc), null, 0.01, i === 3 ? 0.9 : 0.5, 0.08, 0, uiBus));
+    [["E", 6], ["G", 6]].forEach(([n, oc]) => tone(t + 0.26, "sine", noteHz(n, oc), null, 0.02, 0.9, 0.03, 0, uiBus));
+  } else {
+    tone(t, "triangle", noteHz("G", 4), null, 0.01, 0.25, 0.07, 0, uiBus);
+    tone(t + 0.14, "triangle", place <= 3 ? noteHz("D", 5) : noteHz("C", 5), null, 0.01, 0.45, 0.07, 0, uiBus);
+  }
+}
+
 // Game over: the engine winds down under a soft falling triad.
 export function sfxGameOver() {
   if (!ctx) return;
