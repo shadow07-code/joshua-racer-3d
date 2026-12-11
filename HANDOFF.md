@@ -9,7 +9,7 @@ This doc is the single source of truth for picking the project back up.
 | **Live game** | https://joshua-racer-3d.vercel.app |
 | **Repo** | https://github.com/shadow07-code/joshua-racer-3d (public) |
 | **Vercel** | project `joshua-racer-3d`, scope `antonysajan-9019` |
-| **Service worker** | `jr3d-v44` — **bump on every code change** |
+| **Service worker** | `jr3d-v45` — **bump on every code change** |
 | **2D reference to port from** | `D:\Claude Code\Joshua racer 1\src\` |
 | **Original brief** | `JOSHUA_RACER_3D_BRIEF.md` (several defaults **overridden** — see §2) |
 | **Audit** | `AUDIT.md` (2026-11-03) — measured findings, what was fixed, what is recommended next |
@@ -312,65 +312,34 @@ fired four seconds into every run for doing nothing.
 
 ## 1. Open items (start here)
 
-0. **`AUDIT.md` §3, §6 and §7 are the next things to do** — visible escalation
-   (platoons), a less metronomic row cadence, faster civilians, merged vehicle
-   meshes for phones, and the owner's call on rivals. Each moves the balance or
-   adds a system, so each needs the owner's hands on the game first.
-
-1. **🟠 Still not PLAYED, only observed.** Verified in-browser: boots clean, the
-   sector banner fires and reads, the sector HUD tracks, the result screen lays
-   out correctly at 800×450, rank shows on the title. Fixed during that pass: the
-   sector banner was invisible against a bright sky (now sits on a dark band), and
-   the rank row collided with itself. **Still unseen in motion: OVERDRIVE, the
-   flameout death, a long chain, and sectors 2+ arriving naturally** — the preview
-   pane composites too slowly to drive that far. Balance is from
-   `tools/heattest.mjs`, not hands on it.
-2. **🟠 The HEAT redesign itself has not been PLAYED either.** Verified: it boots
-   clean, the HUD is right, heat visibly drains while coasting, the multiplier and
-   speed track it, and all game-over element ids resolve. Fixed during that pass:
-   the DASH pad was inheriting `#steer-controls button` (40% wide, 64px font) and
-   swallowing the middle of the road.
-   **Still unseen in motion: OVERDRIVE, the flameout death, and what high heat
-   actually looks like** — the preview pane composites too slowly to reach them,
-   and the balance numbers came from `tools/heattest.mjs`, not from hands on it.
-   Most likely to need tuning, all single values in `HEAT` (`src/config.js`):
-   `drainBase`/`drainScale` if it feels punishing, `draftRate`/`draftRange` if the
-   slipstream is fiddly, `crash` (0.45) if a mistake feels fatal. The screen
-   heat-wash strength is in `hud.js` (`rampTintEl`).
-2. **🔴 The online leaderboard is DOWN — needs the owner.** The Upstash Redis database is
-   unreachable: Vercel's runtime logs show `leaderboard upstream error: fetch failed` (a network/DNS
-   failure, *not* auth — that would log `redis 401`). The env vars are still set in the project, so
-   the most likely cause is the **free-tier DB was reclaimed after ~2 months idle**. Fix: create a
-   new free DB at upstash.com, then update `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` in
-   Vercel → Settings → Environment Variables → **Redeploy**. Details in §7. *The game degrades
-   gracefully meanwhile ("OFFLINE — SHOWING CACHED") and pending scores retry on a later load.*
-2. **Oil slicks: DROPPED — do not build them.** The owner cancelled this outright on 2026-08-21.
-   It is not backlog, it is a decision. (The 2D reference no longer contains `entities/oilspills.js`
-   at all, so there was never anything to port either.)
-3. **Bridge environment: DONE** (2026-08-21) — see §4.
-4. **Deeper fun roadmap: DONE** (2026-08-21) — opposing lane, nitro, ramps and nightfall are all
-   built and verified. See §4/§5.
-5. **Not started, in rough priority order:**
-   - **A balance pass once the owner has actually played it.** The new systems were tuned against
-     headless numbers (encounter rates, air time, spawn cadence), not feel. The likely dials are
-     `ONCOMING.gap`, `NITRO.chance` and `JUMP.chance` — all in `config.js`.
-   - **`GRADES` may now be miscalibrated.** They were set from a single *unseeded* harness run that
-     happened to score 65k; the harness is seeded now and a competent bot medians ~8.7k over two
-     minutes. That bot crashes 42 times in that window, so it is a floor, not a ceiling — but
-     nobody has measured what a human who actually slingshots scores. Do not touch `GRADES` until
-     someone has.
-   - **An expert BOT — partly done.** The EXPERT policy (2026-09-27) looks before it swerves and
-     survives, which is what section Q needed to measure OVERDRIVE. It still cannot time a slingshot.
-     Section E's original policies are stateless one-liners and cannot execute the
-     three-phase slingshot, so the harness measures the *economy* (safe dies, parking is worthless)
-     and section O measures the *mechanic* in isolation. A stateful bot that strings slingshots
-     together would let the two be compared directly, which is the one balance question still open.
-   - **The sea barely reads as water.** At dusk it fogs to almost exactly the sky colour, so the
-     causeway and the bridge both look like they cross a void. A slow scrolling normal map (or even
-     a horizon-line contrast tweak) would sell "over water" for very little work.
-   - **More zone types.** `render3d/zones.js` is now a 5-entry table and the segment-pool pattern is
-     proven three times over (tunnel, bridge deck, ramps) — a city or mountain-pass zone is mostly
-     a cross-section array and a pool.
+1. **🟠 The race has not been PLAYED by a human yet.** It was tuned against bots
+   (`node tools/racetest.mjs`) and verified in the browser (start, overtakes, the
+   finish, results, the live site). The first thing to do is play a few races.
+   Most likely dials: rival paces (`RIVALS.cars[].pace`), the race length
+   (`RIVALS.length`), the heat drain (`HEAT.drainBase`/`drainScale`) — sweep any
+   of them first with `node tools/racetest.mjs 63 pace=0.97 drainBase=0.02`.
+2. **🔴 The online leaderboard is DOWN — needs the owner.** The Upstash Redis
+   database is unreachable (`/api/leaderboard` → 502; Vercel logs `leaderboard
+   upstream error: fetch failed`, a network failure, not auth). Most likely the
+   free-tier DB was reclaimed after ~2 months idle. Fix: create a new free DB at
+   upstash.com, update `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` in
+   Vercel → Settings → Environment Variables → **Redeploy**. Details in §7. The
+   game degrades gracefully ("OFFLINE — SHOWING CACHED").
+3. **The leaderboard still ranks SCORE.** In a race it should rank finishing
+   TIME (and place). A small change to `api/leaderboard.js` + `leaderboard.js` +
+   the result screen, best done once the database is back.
+4. **Ideas, not started (owner's call):** a ghost of your best race; a choice of
+   race length or difficulty (both are one config table away); rival engines you
+   can hear as a continuous sound, not just pass-bys.
+5. **Retired, not deleted:** the opposing lane (`ONCOMING`, `startOncoming`), the
+   police helicopter (`entities/cops.js`), the flameout death and CLUTCH save
+   (`updateHeat(..., noFlameout)`). Every race stage has `oncoming`/`cops` off.
+6. **Decisions that stand:** oil slicks DROPPED (owner, 2026-08-21) — do not build
+   them. Controls are steer only. No music.
+7. **Known limits of the harnesses:** racetest's bots never bank drifts or take
+   ramps/nitro, and none of them uses the old opposing lane; a lane-line-hugging
+   bot farms near misses (see §6 traps). Treat bot places as relative, not as a
+   prediction of a human's.
 
 ---
 
@@ -490,9 +459,12 @@ src/
 fixed-timestep accumulator → `step(dt)` → `render()`.
 
 `step` dispatches on state: `stepRace` (full sim) or `stepAttract` (the auto-driving backdrop behind
-the menus — no scoring, no collisions). `stepRace`: updatePlayer → density scaling + wave →
-updateTraffic (onPassed/onNearMiss callbacks) → rampage timer/shockwave → updateCops → collisions
-(rampage plow / `takeHit`) → coins → combo decay → tickScore → setEngine + upshift detection.
+the menus, with the rivals cruising round you — no scoring, no collisions). `stepRace`: the
+COUNTDOWN (3-2-1-GO, nothing moves) → updatePlayer → stage change → density/rhythm →
+updateTraffic (onPassed / `onShave`) → **updateRivals → rivalPasses (shaves, pass-bys) →
+resolveContacts → places (overtake heat)** → collisions (overdrive plow / `takeHit`) → coins, nitro
+→ slipstream (the stronger of a civilian's and a rival's tow) → drift/skid → updateHeat (no
+flameout) → **the finish line → 2.6 s roll-out → endRun (results)** → tickScore → engine/wind.
 
 `render`: road.update → place/orient/bank/pitch the car → traffic/coins/cops/scenery/environment →
 **shake offset → `follow(camera)` → `fx.render()` → shake restore** → `hud.update(...)`.
@@ -504,19 +476,23 @@ updateTraffic (onPassed/onNearMiss callbacks) → rampage timer/shockwave → up
 
 ## 4. What's built
 
-- **HEAT (the core loop):** one bar that is speed, score multiplier, life and
-  traffic density. Drains constantly (full → flameout in ~14s of coasting).
-  Refills ONLY from risk: the **slipstream** (tuck in behind a car — closer fills
-  faster, and you cannot hold it because you are far quicker, so the move is hold
-  then swerve late), near-misses (head-on pays ×2.2), air, canisters, coins.
-  Crash bills 45%. Zero heat starts a 4s flameout siren; let it run out and the
-  run ends. Fill the bar and you enter **OVERDRIVE** — invincible smash-through
-  that only sustains itself while you keep hitting cars.
+- **THE RACE (2026-12-07):** five AI rivals, a 3-2-1-GO grid start from the back,
+  12 km to the line, live place / gap / whole-field progress bar, a results screen
+  with the finishing order and times. See §0.
+- **HEAT (the core loop):** one bar that is speed, score multiplier and traffic
+  density. Drains constantly (0.015 + 0.022 × heat per second). Refills ONLY from
+  risk: the **slipstream** (a civilian's — you are far quicker, so hold then swerve
+  late — or a RIVAL's, which you can hold), near-misses on traffic AND rivals,
+  places gained, air, canisters, coins, a little from drifting. A crash bills 30%
+  and half your speed. Running dry no longer ends anything: you fall back. Fill
+  the bar and you enter **OVERDRIVE** — invincible smash-through (rivals get
+  shoved aside) that only sustains itself while you keep hitting cars.
 - ~~**DASH**~~ — removed 2026-09-26 (owner). Steer is the only control.
 - **Traffic density is INVERTED against heat** (see §0, the DENSITY FIX): the cold
   player gets a slightly busier road, the hot player gets room. Escalation lives
-  in the sector table. Cars per row is 2+, always leaving a spare lane.
-- **Core:** curved endless road, damped chase cam, rubber-fence edges, fog,
+  in the stage table. Lighter for the race: 1 car a row, sometimes 2, rows 150
+  apart, in sets with breathers; always a spare lane.
+- **Core:** curved road (12 km race), damped chase cam, rubber-fence edges, fog,
   speed vignette + FOV kick + speed lines, Comfort Mode.
 - **Driving feel:** asymmetric steer ease (gentle onset / snappy reversals), **lateral momentum +
   slip → drift**, **6-speed gearbox**, weight transfer (squat/dive), speed-reactive camera dolly.
@@ -526,8 +502,8 @@ updateTraffic (onPassed/onNearMiss callbacks) → rampage timer/shockwave → up
   ×1.6 + `PERFECT!`) + combo + **coins on the racing line** + **letter grades** (C/B/A/S).
 - **Rampage:** 10 combo near-misses fill a pip meter → ~7s invincible nitrous smash-through, exit
   shockwave, 10-pass cooldown, aura + banner.
-- **Threats:** police helicopter (sortie AI, drops flaming barrels above 150 km/h, single→dual) +
-  compounding density scaling + a ±18% **density wave** (surge → breather → surge).
+- **Threats:** the rivals; traffic in sets with breathers; a ±10% **density wave**. (The police
+  helicopter — barrels above 150 km/h — is retired in the race: `cops` off in every stage.)
 - **Juice:** hitstop, slow-mo, camera shake, floating score/milestone popups, speed + combo callouts.
 - **Audio:** procedural gearbox engine, full SFX set, heli rotor, one **SOUND: ON/OFF** toggle
   (toolbar, works on the title screen and mid-race). **No music** — removed 2026-09-27 (owner).
@@ -535,7 +511,7 @@ updateTraffic (onPassed/onNearMiss callbacks) → rampage timer/shockwave → up
   towers with neon strips, parabolic main cables with hangers), zone-cycled. Bloom. The causeway
   *sinks* under the sea plane at a bridge mouth rather than narrowing, so the transition reads as a
   beach running out into the water.
-- **Opposing carriageway:** the outermost lane goes two-way ~34s in (announced with a klaxon +
+- **Opposing carriageway (RETIRED in the race — the owner: "no incoming traffic"):** the outermost lane went two-way ~34s in (announced with a klaxon +
   banner). Painted as a double-yellow from frame one so the rule is legible before it bites. Head-on
   shaves pay ×2.4 and a head-on crash costs more speed. The gap lane can never be that lane, and any
   car caught in it when the lane opens pulls over.
@@ -547,8 +523,8 @@ updateTraffic (onPassed/onNearMiss callbacks) → rampage timer/shockwave → up
 - **Nightfall:** a one-way dusk→night grade over ~95s — sky, fog, every light and the renderer
   exposure. Headlights + beams + a ground pool + car underglow come up, traffic lamps brighten,
   opposing cars run hotter still, tunnel strips and tower neon blaze, roadside neon billboards light.
-- **Shell:** title over a live attract scene, name entry, first-run tutorial, pause + auto-pause,
-  game-over panel with grade/stats/actions, online leaderboard.
+- **Shell:** title over a live attract scene (the field racing), name entry, first-run tutorial,
+  pause + auto-pause, a RESULTS panel (place, time, the field, score/rank/stats), online leaderboard.
 - **PWA:** manifest (landscape), service worker (network-first shell, `/api/` never cached),
   install splash + persistent button + instructions banner, rotate-to-landscape gate.
 
@@ -560,12 +536,12 @@ Everything numeric lives in **`src/config.js`**.
 
 | What | Where | Notes |
 |---|---|---|
-| Drift | `DRIFT` | `minVx` 42 of ~73 max — commitment, not a nudge. `heatPerSec` MUST stay under the 0.040–0.098/s decay or drifting becomes a way to survive without traffic |
-| Sectors | `src/stages.js` `SECTORS` | distance thresholds + per-sector night/oncoming/cops/density. Endless past the table |
+| Drift | `DRIFT` | `minVx` 42 of ~73 max — commitment, not a nudge. `heatPerSec` (0.03) MUST stay under the 0.015–0.037/s decay or weaving an empty road becomes free speed — at 0.075 it lifted heat 50% → 76% in a minute (check: the weave probe in TUNING_LOG 2026-12-11) |
+| Stages | `src/stages.js` `SECTORS` | the race's 5 stages: distance, night, density, rhythm `set`, `heavy` mix (`oncoming`/`cops` off in all) |
 | Chain | `CHAIN` | `window` 3.2s to lapse, `cap` 30 × `step` 0.04 → ×2.2 max, `draftMin` 0.45s to count a slipstream |
 | Ranks | `src/rank.js` `RANKS` | cumulative lifetime score thresholds |
-| **THE WHOLE GAME** | `HEAT` | `drainBase`/`drainScale` set how long coasting buys you; `nearMiss`, `draftRate`/`draftRange`, `airRate`, `canister` are the refills; `crash` (0.45) is why hot = safe; `speedFloor` (0.60) **must** stay above the fastest traffic or cold becomes a death spiral |
-| Traffic amount | `SPAWN_ROW_GAP` (125) + `HEAT.densityMul` (0.28, inverted) | see the density dials table below — **run `tools/densitytest.mjs` after any change** |
+| **THE WHOLE GAME** | `HEAT` | `drainBase`/`drainScale` (0.015/0.022) set how fast speed leaks away; `nearMiss`, `draftRate`/`draftRange`, `airRate`, `canister`, `RIVALS.overtakeHeat` are the refills; `crash` (0.30); `speedFloor` (0.60) **must** stay above the fastest traffic. Re-run `tools/racetest.mjs` after ANY change |
+| Traffic amount | `TRAFFIC` (rows 150 apart, 1–2 cars) + `HEAT.densityMul` (0.28, inverted) | see the density dials table below — **run `tools/densitytest.mjs` after any change** |
 | **Drift / looseness** | `PHYS.grip` (10) | **lower = more slide**, higher = planted/on-rails |
 | Nose angle | `STEER.travelYaw` (0.42), `yawIntoTurn` (0.08), `driftYaw` (0.40), `yawHz`/`yawDamp` (3.0/0.75) | read by `render3d/pose.js`. `travelYaw` is the share of the real direction of travel the nose shows; `driftYaw` only applies while slip agrees with the steer — **never let slip drive the nose on a release** (§6) |
 | Steering rate | `PHYS.steerSpeed` (112), `steerEase` (16) | ease is **×3.5 on release/reversal** — do NOT make this symmetric (§6) |
@@ -583,10 +559,10 @@ Everything numeric lives in **`src/config.js`**.
 | Grades | `GRADES` | C/B/A/S thresholds |
 | Palette / sun | `render3d/scene.js` | `toneMappingExposure` 1.22, `SUN_DIR` |
 | Bloom | `render3d/postfx.js` | threshold **0.96** — high so only emissives/sun bloom |
-| **Opposing lane** | `ONCOMING` | `startSeconds` 34, `gap` 380 (≈1 car every 4.3s), `nearMissMul` 2.4, `hitSeverity` 0.75. `lane` 0 is assumed by the road texture's double-yellow — changing it repaints correctly, but re-check `WITH_FLOW_MIN_X` in traffic.js |
+| **Opposing lane** (RETIRED in the race) | `ONCOMING` | `startSeconds` 34, `gap` 380 (≈1 car every 4.3s), `nearMissMul` 2.4, `hitSeverity` 0.75. `lane` 0 is assumed by the road texture's double-yellow — changing it repaints correctly, but re-check `WITH_FLOW_MIN_X` in traffic.js |
 | **Nitro** | `NITRO` | `seconds` 2.6, `maxStock` 6, `chance` 0.10/row (≈every 11s), `riskyLaneChance` 0.7 |
 | **Ramps** | `JUMP` | `takeoffVy` 34 + `gravity` 46 → ~1.6s air, ~17u peak, ~175u covered. `minGapZ` 620 floors the spacing at ~1 per 1300u |
-| **Nightfall** | `NIGHT` | `startAfter` 12s grace, then 0→1 over `fallSeconds` 95. Exposure 1.22→0.74 is the only lever that also dims the baked reflection cube map |
+| **Nightfall** | each stage's `night` in `stages.js` + `NIGHT.easeRate` | dusk at the start, full night in the FINAL SPRINT. Exposure 1.22→0.74 is the only lever that also dims the baked reflection cube map |
 | Zone schedule | `render3d/zones.js` `PATTERN` | 4200-unit supersection: coast 0–1400, tunnel →1980, coast →2760, **bridge →3560**, coast →4200 |
 | Bridge geometry | `render3d/environment.js` | `SEA_Y` −8.5 (lowered so the deck has air under it), `TOWER_SPACING` 190, `TOWER_H` 48, `CABLE_SAG` 33 |
 
@@ -607,9 +583,9 @@ Everything numeric lives in **`src/config.js`**.
 | Slipstream on screen | `effects.update(dt, speed01, draftClose)` | tow closeness adds +0.32 vignette, +1.0 streak intensity, +0.5 streak speed; attack 10/s, release 5/s |
 | Near-miss time dip | `juice.slowMo(0.18, 0.55)` on shaves ≥ 0.55 tight | eased; costs the same sim time as the old 50 ms freeze |
 | Camera roll | `CAMERA.roll` | 0.055 rad (~3°); Comfort Mode sets 0 |
-| Warm-up | `floor` on COAST RUN in `stages.js` | 0.22 — heat cannot drain below it in sector 1 |
+| Warm-up | (none in the race) | the endless game's COAST RUN `floor` 0.22 existed to stop a flameout death; the race has none |
 | Overdrive trigger / length | `HEAT.overdriveAt` / `overdriveDrain` / `smash` | 0.95 / 0.16/s / +0.05 per car — **only smashes feed it** |
-| Clutch save | `HEAT.clutchAfter` / `clutchScore` | 1.5s of siren / +1,000 |
+| Clutch save | `HEAT.clutchAfter` / `clutchScore` | inactive in the race (no flameout to escape) |
 | Traffic flinch | `FLINCH_TIGHT` / `FLINCH_VX` / `FLINCH_T` in `entities/traffic.js` | 0.35 / 24 / 0.4s |
 | Speed streaks | `STREAK` in `render3d/effects.js` | `band` (speed01 fade-in 0.5→1.02), `k` (how fast they fly), `alpha`, `gap` (empty wedge over the car). Length = travel in `shutter` s, so fast = long |
 | Sound mix | `audio.js` peaks; measured with `__audioSuite()` (tools/debug) | short-term loudness, dBFS: crash −18, tight shave −20, engine −20, loose shave −28, tyres/wind −29/−30, pass-by −32, chain note/coin −34. Impacts and the shave sit at or above the engine; UI sits under the world. Stress peak −4.6, the limiter at −3 |
@@ -623,9 +599,9 @@ Everything numeric lives in **`src/config.js`**.
 | Traffic weight | `TRAFFIC` in config.js | rows 150 apart (`SPAWN_ROW_GAP`), 1 car + 35% chance of a 2nd (+0.5 × (density−1)) |
 | How far apart rows are, before multipliers | `SPAWN_ROW_GAP` (`entities/traffic.js`) | `TRAFFIC.rowGap` (150; was 125 before the race) |
 | How much busier the road is when cold than hot | `HEAT.densityMul` | 0.28, **inverted** — see `heatDensity()` |
-| Per-sector escalation | `density` in `src/stages.js` | 1.00 → 1.28, endless caps at 1.45 |
+| Per-stage escalation | `density` in `src/stages.js` | 1.00 → 1.14 over the race |
 | Surge/breather swing | `RACE.densityWaveAmp` | 0.10 |
-| Cars in a row | `spawnRow` `extra` factor | `(dm−1) × 1.5`, floor 2, **always one spare lane** |
+| Cars in a row | `secondCarChance(dm)` in `traffic.js` | 1 + a 2nd at `TRAFFIC.secondCar` + 0.5 × (dm−1); **always one spare lane** |
 
 **The rule: worst-case THREAD RATIO must stay above ~2.2.** Below 2.0 the rows
 that shift the gap two lanes at once (5% of them) become unavoidable rather than

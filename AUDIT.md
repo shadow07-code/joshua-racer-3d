@@ -1,5 +1,10 @@
 # Joshua Racer 3D — Racing audit (2026-11-03)
 
+> **Since 2026-12-07 the game is a RACE against five AI rivals** (HANDOFF §0) —
+> no opposing lane, no helicopter, lighter traffic, no flameout death. Findings
+> below about the opposing lane, the helicopter or survival describe the endless
+> game the race grew out of; everything else still applies.
+
 A senior-racing-developer pass over design, gameplay, traffic and sound, aimed at
 one question: **what makes this feel generated rather than crafted, and what does
 it take to fix it?** Everything below was measured, not eyeballed — with the

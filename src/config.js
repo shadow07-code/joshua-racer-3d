@@ -415,7 +415,7 @@ export const DRIFT = {
   // left-right down an empty lane forever and never engage the game. At this
   // rate a pure slide still loses ground against decay: drifting EXTENDS a run,
   // it cannot sustain one. Traffic remains the only real fuel.
-  heatPerSec: 0.075,
+  heatPerSec: 0.03,        // cut with the race drain (2026-12-11): at 0.075 weaving an empty road out-earned the 0.015+0.022h decay
   // 1400 paid ~770/s while sliding — more than the distance score at full heat,
   // so mashing left-right down an empty road out-earned a skilled run. Drifting
   // is a flourish on top of the loop, not a replacement for it.

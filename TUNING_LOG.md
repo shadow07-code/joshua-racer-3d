@@ -6,10 +6,17 @@ here can be reverted on its own — each entry is one commit.
 
 ## Backlog (noticed, not yet done — pick from here, re-rank as you go)
 
-- Crash / barrier / landing: does the camera sell the hit (punch, not just shake)?
+- PLAY THE RACE (a human, not a bot) and tune rival paces / race length from it.
+- The leaderboard should rank race TIME once the database is back (HANDOFF §1).
 - The chase camera follows by lerping world position, so it lags ~speed/posDampK behind and cuts corners on curves; a road-space follow would make the distance deliberate.
-- HUD: is the speed readout + heat bar legible at a glance on a 375-wide phone?
-- Phone performance: pixel-ratio cap, shadow map size, particle counts.
+- Phone performance on a real device: the bloom pass at DPR 2.
+- racetest's bots never bank drifts or take ramps/nitro — a bot that does would price those refills in the race.
+
+## 2026-12-11 — drifting can't stand in for racing (jr3d-v45)
+
+- **What:** `DRIFT.heatPerSec` 0.075 → 0.03.
+- **Why:** the race cut the heat drain to 0.015 + 0.022h, and drift heat was never cut with it: weaving left-right down an EMPTY road (no traffic, no rivals) now out-earned the drain — free speed without engaging anything, the exact thing the drift design forbids.
+- **Evidence:** weave probe (60 s, empty road, from 50% heat; scratch `weave.mjs`, pattern in the 2026-12-11 transcript): every 0.6 / 1.0 / 1.6 s → 41% / **76%** / **70%** before, 1% / 11% / 22% after. racetest unchanged (its bots do not bank drifts); harnesses clean.
 
 ## 2026-12-07 — THE RACE: five AI rivals, lighter traffic, no oncoming (jr3d-v44)
 
